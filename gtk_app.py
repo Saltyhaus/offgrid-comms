@@ -50,6 +50,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
+import battery  # noqa: E402
 import config as cfgmod  # noqa: E402
 import hf_mail  # noqa: E402
 from bt_kiss import AnytoneKissTnc  # noqa: E402
@@ -405,6 +406,14 @@ class OffGridWindow:
             box, light = lit(text)
             self.lights[key] = light
             flow.append(box)
+        # battery: only on a machine that has one
+        self.battery_box, self.lights["battery"] = lit("battery")
+        self.battery_label = self.battery_box.get_last_child()
+        self.battery_box.set_visible(False)
+        self.battery_box.set_tooltip_text("Battery. Amber at 20%, red at 10%; ⚡ = on the charger")
+        flow.append(self.battery_box)
+        self._battery_checked = time.monotonic()
+        self._refresh_battery()
         lights_scroll.set_child(flow)
         strip.append(lights_scroll)
         right = Gtk.Box(spacing=10, halign=Gtk.Align.END, valign=Gtk.Align.CENTER)
@@ -1772,7 +1781,18 @@ class OffGridWindow:
         except OSError as e:
             print(f"[mail] refresh failed: {e}", flush=True)
         self._update_keep_awake()
+        if time.monotonic() - self._battery_checked > 30:
+            self._battery_checked = time.monotonic()
+            self._refresh_battery()
         return True
+
+    def _refresh_battery(self):
+        shown = battery.describe(battery.read())
+        self.battery_box.set_visible(shown is not None)
+        if shown:
+            color, text = shown
+            self.lights["battery"].set_color(color)
+            self.battery_label.set_label(f"battery {text}")
 
     def _status_worker(self):
         client = self.modem_client

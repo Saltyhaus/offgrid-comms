@@ -1,36 +1,22 @@
-"""One-off script to generate assets/icon.png -- a dark-theme icon with a
-teal/orange radio-wave glyph, matching the look of the amp monitor and
-Shack Services apps. Run once: python3 make_icon.py
+"""Generate assets/icon.png: OffGrid Comms in the AG7JC logo colours --
+dark tile, signal arcs in amber and bone, and the amber signal dot every
+AG7JC mark ends in (same family as HF Contact and Shack Services).
+Run: python3 make_icon.py   (needs Pillow)
 """
 
 from PIL import Image, ImageDraw
 
-SIZE = 256
-BG = (18, 22, 26, 255)        # near-black, matches the dark theme
-TEAL = (0, 217, 217, 255)     # FT-991A-style teal readout
-ORANGE = (255, 149, 0, 255)   # FT-991A-style orange readout
+S = 1024
+BG, BONE, AMBER, RIM = "#121417", "#F3F1EC", "#F2A93B", "#2c3036"
+R = int(S * 0.22)
 
-img = Image.new("RGBA", (SIZE, SIZE), BG)
-draw = ImageDraw.Draw(img)
-
-cx, cy = SIZE // 2, SIZE // 2
-
-# concentric "signal" arcs, alternating teal/orange, open to the upper right
-# like a stylized broadcast/antenna glyph
-for i, radius in enumerate(range(40, 120, 20)):
-    color = TEAL if i % 2 == 0 else ORANGE
-    bbox = [cx - radius, cy - radius, cx + radius, cy + radius]
-    draw.arc(bbox, start=200, end=340, fill=color, width=10)
-
-# center dot (the "station")
-dot_r = 16
-draw.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=ORANGE)
-
-# rounded dark square background so it reads cleanly as an app icon
-bg_img = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-bg_draw = ImageDraw.Draw(bg_img)
-bg_draw.rounded_rectangle([0, 0, SIZE - 1, SIZE - 1], radius=48, fill=BG)
-bg_img.alpha_composite(img)
-
-bg_img.save("assets/icon.png")
+img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+d = ImageDraw.Draw(img)
+d.rounded_rectangle((0, 0, S - 1, S - 1), radius=R, fill=RIM)
+d.rounded_rectangle((14, 14, S - 15, S - 15), radius=R - 14, fill=BG)
+cx, cy = 512, 600
+for i, r in enumerate((150, 250, 350)):
+    d.arc((cx - r, cy - r, cx + r, cy + r), 205, 335, fill=BONE if i % 2 else AMBER, width=56)
+d.ellipse((cx - 70, cy - 70, cx + 70, cy + 70), fill=AMBER)
+img.resize((256, 256), Image.LANCZOS).save("assets/icon.png")
 print("wrote assets/icon.png")
