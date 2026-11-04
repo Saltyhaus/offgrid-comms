@@ -11,7 +11,7 @@ It runs on a laptop and a touchscreen tablet (GNOME, Wayland) with the same code
 - **HF Mail**: a chat-style inbox over Mercury and mercury-connector. Short reports and replies go to your home station, and through home to your other portable stations. Optional GPS position, quick messages, and a warning before anything queued goes out on the air.
 - **HF switch, OFF | MERCURY | RETICULUM**: only one program has the HF radio at a time. Mercury is HF mail; Reticulum is rigctld + modem73.
 - **Mesh**: start and stop MeshChatX, bind an Anytone AT-D890UV's built-in Bluetooth KISS TNC for Reticulum on VHF/UHF, and watch `rnstatus`.
-- **Systems**: one tap between saved DATA and VOICE setups on the FT-991A or KX3 (through [radio-profile](https://github.com/Saltyhaus/radio-profile)), a sound-card level check for Mercury, the status of every part of the stack, and whether your Mercury matches home's version (different versions don't connect).
+- **Systems**: one tap between saved DATA and VOICE setups on the FT-991A or KX3 (through [radio-profile](https://github.com/Saltyhaus/radio-profile)), a sound-card level check for Mercury, the status of every part of the stack, and whether your Mercury connects to home's (1.9.20 and newer all connect to each other; older versions don't).
 - A status strip that's always visible: Mercury, connector, link, TX, new message, modem73, rnsd, plus SNR and speed while linked, and the battery on a laptop or tablet (amber at 20%, red at 10%).
 - While anything HF is running, the machine won't suspend on its own, so a transmission isn't cut off.
 

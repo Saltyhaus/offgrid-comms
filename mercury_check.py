@@ -1,9 +1,10 @@
 """
 OffGrid Comms - is this machine's Mercury the same version as home's?
 
-Different Mercury versions hear each other's calls but don't connect
-(1.9.13 and 1.9.21 don't), so a portable that's out of step with home
-can't send mail. Better to find out at home, before a trip.
+Mercury 1.9.20 and later all connect to each other, and to nothing older
+(an older station hears the calls but never connects; 1.9.13 and 1.9.21
+don't). So a portable that's out of step with home can't send mail.
+Better to find out at home, before a trip.
 
   this machine   `mercury -V` on the binary OffGrid runs (1.9.21 and newer
                  answer it; an older build prints its usage instead)
@@ -51,6 +52,28 @@ def home_version(url, timeout=6):
     return v if isinstance(v, str) and PLAIN_RE.fullmatch(v) else None
 
 
+COMPAT_FROM = (1, 9, 20)      # 1.9.20 and later connect to each other (Mercury 1.9.22 release notes)
+
+
+def _parse(v):
+    return tuple(int(x) for x in v.split(".")) if v and PLAIN_RE.fullmatch(v) else None
+
+
+def compatible(a, b):
+    """True (they connect), False (they don't), None (two different versions
+    older than 1.9.20: often not, can't say)."""
+    ta, tb = _parse(a), _parse(b)
+    if not ta or not tb:
+        return None
+    if ta == tb:
+        return True
+    if (ta >= COMPAT_FROM) and (tb >= COMPAT_FROM):
+        return True
+    if (ta >= COMPAT_FROM) != (tb >= COMPAT_FROM):
+        return False
+    return None
+
+
 def summarize(local, home, home_name="home"):
     """(light, subtitle, mismatch) for the Systems tab row."""
     state, mine = local
@@ -61,5 +84,11 @@ def summarize(local, home, home_name="home"):
         return ("green" if state == "ok" else "gray"), f"{here} · {home_name} unknown (offline?)", False
     if state == "ok" and mine == home:
         return "green", f"{mine} · {home_name} {home} ✓", False
+    if state == "ok" and compatible(mine, home):
+        return "green", f"{mine} · {home_name} {home} ✓ (they connect)", False
+    if state == "ok" and compatible(mine, home) is False:
+        need = home if _parse(home) > _parse(mine) else mine
+        return "orange", (f"{here} · {home_name} runs {home} -- these don't connect: "
+                          f"update to {need} or newer before you go"), True
     return "orange", (f"{here} · {home_name} runs {home} -- update before you go: "
-                      f"different versions don't connect"), True
+                      f"these versions may not connect"), True

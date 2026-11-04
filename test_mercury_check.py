@@ -54,6 +54,15 @@ class MercuryCheck(unittest.TestCase):
         self.assertEqual(mc.summarize(("ok", "1.9.21"), None)[:1], ("green",))           # offline: no warning
         self.assertFalse(mc.summarize(("ok", "1.9.21"), None)[2])
         self.assertEqual(mc.summarize(("missing", None), "1.9.21"), ("gray", "Mercury not found", False))
+        # 1.9.20 and later all connect to each other
+        self.assertEqual(mc.summarize(("ok", "1.9.21"), "1.9.22", "AG7JC"),
+                         ("green", "1.9.21 · AG7JC 1.9.22 ✓ (they connect)", False))
+        light, text, mismatch = mc.summarize(("ok", "1.9.13"), "1.9.22", "AG7JC")
+        self.assertEqual((light, mismatch), ("orange", True))
+        self.assertIn("update to 1.9.22 or newer", text)
+        self.assertTrue(mc.summarize(("ok", "1.9.13"), "1.9.17", "AG7JC")[2])
+        self.assertIsNone(mc.compatible("1.9.18", "1.9.19"))
+        self.assertTrue(mc.compatible("1.9.20", "1.10.0"))
 
 
 if __name__ == "__main__":
