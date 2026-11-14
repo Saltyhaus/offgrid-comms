@@ -24,7 +24,13 @@ It runs on a laptop and a touchscreen tablet (GNOME, Wayland) with the same code
 ## What you need
 
 - Debian or Ubuntu with GNOME. GTK 4 and libadwaita 1.4 or newer for this window; with older ones it falls back to a plain Tk window.
-- For HF mail: **Mercury** (`mercury` on your PATH) and **mercury-connector** (the binary path is `mercury.connector_binary` in the config). Stock mercury-connector is fine on a portable station. The home end needs something that reads the spool and answers; mine is a patched connector, see [mercury-connector-fork](https://github.com/Saltyhaus/mercury-connector-fork).
+- For HF mail: **Mercury** (`mercury` on your PATH) and **mercury-connector** (the binary path is `mercury.connector_binary` in the config). Use the **multi-peer** branch of [mercury-connector-fork](https://github.com/Saltyhaus/mercury-connector-fork) at both ends: the app queues each message in a folder per station (`outgoing/<CALL>/`), and stock mercury-connector only reads files at the top of the outbox, so it never sends them. To build it on Ubuntu with the distro's Hamlib, which doesn't ship `hamlib/config.h`:
+  ```
+  sudo apt install libhamlib-dev uthash-dev
+  git clone -b multi-peer https://github.com/Saltyhaus/mercury-connector-fork.git ~/mercury-connector
+  cd ~/mercury-connector && mkdir -p shim/hamlib && : > shim/hamlib/config.h
+  make CFLAGS="-g -Wall -std=gnu11 -pthread -D_FORTIFY_SOURCE=2 -fstack-protector-strong -I./shim"
+  ```
 - For Reticulum over HF: **Hamlib** (`rigctld`) and **modem73**, plus an interface for it in `~/.reticulum/config`.
 - For the mesh: **MeshChatX** in the app's venv (the `meshchatx` command).
 - For the Anytone TNC: BlueZ's `rfcomm` and one sudoers line (below).
@@ -92,8 +98,9 @@ mercury-connector carries them. Whatever runs at home decides what to do with th
 ## Good to know
 
 - **The radio is live.** Anything in the outbox goes out as soon as Mercury and the connector are up, so the app asks first when there is.
+- **Pause mail** (HF Mail tab) lends Mercury to HF Contact, Pat or another program. Mercury 1.9.24 and newer serve one program at a time and refuse the rest, and the connector holds it while it runs. Pausing stops only the connector; Mercury and the radio stay up. Press **Resume mail** (or MERCURY) to get mail back. It also comes back on its own once nothing has used Mercury for 10 minutes (`mercury.resume_mail_after` in seconds, 0 = only by hand). While paused, nothing comes in from home.
 - Old window: `OGC_UI=tk ./run.sh`, or `"ui_toolkit": "tk"` in the config.
-- Tests: `python3 -m unittest test_systems_page test_mercury_check test_battery`
+- Tests: `python3 -m unittest test_systems_page test_mercury_check test_battery test_pause_mail`
 
 ## License
 
