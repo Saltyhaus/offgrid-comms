@@ -75,7 +75,8 @@ GRAY = "#5a6570"
 
 LIGHT_CLASSES = ("gray", "green", "red", "orange", "teal")
 CHANNEL_LIGHT = {"idle": "gray", "rx": "teal", "tx": "orange"}
-LINK_STYLE = {"off": "gray", "idle": "teal", "calling": "orange", "connected": "green", "failed": "red"}
+LINK_STYLE = {"off": "gray", "idle": "teal", "calling": "orange", "connected": "green", "failed": "red",
+              "paused": "orange"}
 
 CSS = f"""
 @define-color accent_color {TEAL};
@@ -445,6 +446,13 @@ class OffGridWindow:
         self.mail_radio_label = Gtk.Label(label="", xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
         self.mail_radio_label.add_css_class("dimmed")
         row.append(self.mail_radio_label)
+        # lend Mercury to HF Contact / Pat: stops only the connector
+        self.pause_btn = button("Pause mail", self.toggle_mail_pause, "flat",
+                                tooltip="Stop HF mail for a while so HF Contact, Pat or another "
+                                        "program can use this Mercury. Mercury and the radio stay on.",
+                                icon="media-playback-pause-symbolic")
+        self.pause_btn.set_sensitive(False)
+        row.append(self.pause_btn)
         top.append(row)
 
         # destination
@@ -551,9 +559,58 @@ class OffGridWindow:
         return self.mail_dests[0]
 
     def _update_mail_radio_label(self):
+        if self.stack.mail_paused:
+            after = int(self.cfg["mercury"].get("resume_mail_after") or 0)
+            back = (f" Mail comes back after {after // 60} min unused." if after >= 60 else
+                    f" Mail comes back after {after} s unused." if after else "")
+            self.mail_radio_label.set_label("Mail paused: Mercury is free for HF Contact, Pat…" + back)
+            return
         self.mail_radio_label.set_label(
             f"{self._radio} · audio {self.stack.mercury_audio_device(self._radio)}"
             if self._radio else "no radio configured")
+
+    def _update_pause_button(self):
+        paused = self.stack.mail_paused
+        content = self.pause_btn.get_child()
+        content.set_label("Resume mail" if paused else "Pause mail")
+        content.set_icon_name("media-playback-start-symbolic" if paused else "media-playback-pause-symbolic")
+        if paused:
+            self.pause_btn.add_css_class("suggested-action")
+        else:
+            self.pause_btn.remove_css_class("suggested-action")
+        self.pause_btn.set_sensitive(self.stack.mercury_running and not self._hf_busy)
+
+    def toggle_mail_pause(self):
+        if self.stack.mail_paused:
+            self._resume_mail_now()
+        elif self._link_state in ("connected", "calling"):
+            self.confirm("A call with home is in progress",
+                         "Pausing mail now cuts it off. Anything not delivered stays in the outbox.",
+                         self._pause_mail_now, yes="Pause anyway", destructive=True)
+        else:
+            self._pause_mail_now()
+
+    def _pause_mail_now(self):
+        ok, msg = self.stack.pause_mail()
+        self._log(f"[ui] {msg}" if ok else f"[ui] couldn't pause mail: {msg}")
+        if ok:
+            self._set_mail_link("paused", "MAIL PAUSED")
+            self.toast("Mail paused. HF Contact or Pat can use Mercury now.")
+        self._update_mail_radio_label()
+        self._update_pause_button()
+        self._refresh_mail()
+
+    def _resume_mail_now(self, why=""):
+        ok, msg = self.stack.resume_mail()
+        self._log(f"[ui] {msg}{why}" if ok else f"[ui] couldn't resume mail: {msg}")
+        if ok:
+            self._set_mail_link("idle", "IDLE -- listening")
+            self.toast(f"{msg}{why}")
+        elif self.stack.mercury_running:
+            self.alert("Mail not resumed", msg[0].upper() + msg[1:] + ".")
+        self._update_mail_radio_label()
+        self._update_pause_button()
+        self._refresh_mail()
 
     # ----------------------------------------------------------------- radio
 
@@ -932,6 +989,9 @@ class OffGridWindow:
     def _hf_clicked(self, target):
         if self._hf_busy:
             return
+        if target == "mercury" and self.stack.mail_paused:
+            self._resume_mail_now()
+            return
         if target == self._hf_state():
             self.toast({"off": "HF radio is already off", "mercury": "Mercury is already running",
                         "reticulum": "Reticulum is already on HF"}[target])
@@ -1140,6 +1200,7 @@ class OffGridWindow:
         dest = f"{to} (relayed by {home})" if to else home
         when = ("The connector will call it on the air right away."
                 if self.stack.connector_running else
+                "Mail is paused: it goes out when mail resumes." if self.stack.mail_paused else
                 "It goes out on the air next time you start Mercury.")
         pos = f"\nPosition: {lat:.4f}, {lon:.4f}" if fix else ""
 
@@ -1196,6 +1257,10 @@ class OffGridWindow:
             self.lights["rxmsg"].set_color("gray")
         if not self._hf_busy:
             self._update_hf_selector()
+        if self.stack.mail_paused and not merc:
+            self.stack.mail_paused = False
+        self._update_pause_button()
+        self._update_mail_radio_label()
 
         q = hf_mail.queued(mc["outgoing_dir"], mc["peers"])
         queued_names = {p.name for paths in q.values() for p in paths}
@@ -1771,6 +1836,10 @@ class OffGridWindow:
             threading.Thread(target=self._status_worker, daemon=True).start()
         elif self.stack.mercury_running:
             threading.Thread(target=self._read_rig_freq, daemon=True).start()
+        after = self.cfg["mercury"].get("resume_mail_after") or 0
+        if self.stack.mail_resume_due(after):
+            mins = f"{after // 60} minutes" if after >= 60 else f"{after} seconds"
+            self._resume_mail_now(f" (nothing used Mercury for {mins})")
         self.lights["modem73"].set_color("green" if self.stack.modem73_running else "gray")
         if not self._mcx_busy:
             self._update_meshchatx_button()     # also catches Start All / Stop All / a crash

@@ -165,7 +165,8 @@ class SystemsPage:
         items = {
             "rigctld": (rig, f"running for {rig_for}" if rig else "stopped"),
             "mercury": (st.mercury_running, "running" if st.mercury_running else "stopped"),
-            "connector": (st.connector_running, "running" if st.connector_running else "stopped"),
+            "connector": (st.connector_running, "running" if st.connector_running else
+                          ("paused (Mercury lent out)" if st.mail_paused else "stopped")),
             "modem73": (st.modem73_running, "running" if st.modem73_running else "stopped"),
             "meshchatx": (proc(st.meshchatx), "running" if proc(st.meshchatx) else "stopped"),
         }

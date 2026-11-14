@@ -138,6 +138,10 @@ DEFAULT_CONFIG = {
         "base_port": 8300,
         "extra_args": ["-G"],
         "retry_wait": None,
+        # Pause mail lends Mercury to HF Contact, Pat & co.; mail comes back
+        # on its own once nothing has used Mercury for this long (seconds).
+        # 0 = only when you press Resume mail.
+        "resume_mail_after": 600,
         "outgoing_dir": str(Path.home() / "hf_spool" / "outgoing"),
         "incoming_dir": str(Path.home() / "hf_spool" / "incoming"),
         # copies of what we queued, so the panel shows both sides of the chat

@@ -148,6 +148,28 @@ class ManagedProcess:
         self.log.append(f"[offgrid-comms] stopped {self.name}")
 
 
+def tcp_clients(port, tables=("/proc/net/tcp", "/proc/net/tcp6")):
+    """Established TCP connections whose local end is `port`, i.e. clients
+    connected to a server listening on it (Linux; 0 where /proc isn't)."""
+    n = 0
+    for path in tables:
+        try:
+            with open(path) as f:
+                rows = f.read().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            parts = row.split()
+            if len(parts) < 4 or parts[3] != "01":       # 01 = ESTABLISHED
+                continue
+            try:
+                if int(parts[1].rsplit(":", 1)[1], 16) == port:
+                    n += 1
+            except (IndexError, ValueError):
+                continue
+    return n
+
+
 class OffGridStack:
     """Owns rnsd, rigctld, modem73, and MeshChatX for one radio/mode combination."""
 
@@ -160,6 +182,8 @@ class OffGridStack:
         self.meshchatx = None
         self.mercury = None
         self.connector = None
+        self.mail_paused = False
+        self._paused_last_use = 0.0
 
     def _venv_bin(self, name):
         vb = Path(self.cfg["venv_bin"])
@@ -330,6 +354,10 @@ class OffGridStack:
                "-R", "2", "-A", f"127.0.0.1:{radio['rigctld_port']}"]
         return cmd + list(mc.get("extra_args", []))
 
+    def _start_connector(self):
+        self.connector = ManagedProcess("mercury-connector", self.connector_cmd())
+        return self.connector.start()
+
     def connector_cmd(self):
         mc = self.cfg["mercury"]
         out_dir = str(Path(mc["outgoing_dir"]).expanduser()).rstrip("/") + "/"
@@ -391,18 +419,65 @@ class OffGridStack:
         else:
             return False, f"Mercury never opened port {port}"
 
-        self.connector = ManagedProcess("mercury-connector", self.connector_cmd())
-        if not self.connector.start():
+        self.mail_paused = False
+        if not self._start_connector():
             return False, "mercury-connector failed to start"
         return True, f"Mercury up as {mc['mycall']}, mail for {', '.join(mc['peers'])}"
 
     def stop_mercury(self):
+        self.mail_paused = False
         if self.connector:
             self.connector.stop()
         if self.mercury:
             self.mercury.stop()
         if self.rigctld and not self.modem73_running:
             self.rigctld.stop()
+
+    # -- lending Mercury to another program ---------------------------------
+    #
+    # Mercury 1.9.24 and newer serve one program at a time on their TNC
+    # ports and turn the rest away, and the connector holds them for as
+    # long as it runs. Pausing mail stops only the connector: rigctld and
+    # Mercury stay up, so HF Contact, Pat & co. can use this Mercury.
+
+    def mercury_clients(self):
+        """How many programs are connected to Mercury's control port now."""
+        return tcp_clients(int(self.cfg["mercury"]["base_port"]))
+
+    def pause_mail(self):
+        if not self.mercury_running:
+            return False, "Mercury isn't running"
+        if self.connector:
+            self.connector.stop()
+        self.mail_paused = True
+        self._paused_last_use = time.monotonic()
+        return True, "Mail paused: Mercury is free for other programs"
+
+    def resume_mail(self):
+        if not self.mercury_running:
+            self.mail_paused = False
+            return False, "Mercury isn't running"
+        if self.connector_running:
+            self.mail_paused = False
+            return True, "Mail is already on"
+        if self.mercury_clients():
+            return False, ("another program is using Mercury right now -- "
+                           "finish or close it, then resume mail")
+        self.mail_paused = False
+        if not self._start_connector():
+            return False, "mercury-connector failed to start"
+        return True, "Mail resumed"
+
+    def mail_resume_due(self, idle_s, now=None):
+        """True once mail has been paused and nothing has used Mercury for
+        idle_s seconds. idle_s 0 or None: only resume by hand."""
+        if not self.mail_paused or not idle_s or not self.mercury_running:
+            return False
+        now = time.monotonic() if now is None else now
+        if self.mercury_clients():
+            self._paused_last_use = now
+            return False
+        return now - self._paused_last_use >= idle_s
 
     def switch_radio(self, radio_name, mode_name):
         """Stop modem73+rigctld, start them again against the new radio.
