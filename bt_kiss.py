@@ -21,7 +21,7 @@ your username with `whoami`, and confirm the rfcomm path with
 
     sudo visudo -f /etc/sudoers.d/offgrid-anytone
 
-    <youruser> ALL=(root) NOPASSWD: /usr/bin/rfcomm bind rfcomm0 AA\:BB\:CC\:DD\:EE\:FF 2, /usr/bin/rfcomm release rfcomm0
+    <youruser> ALL=(root) NOPASSWD: /usr/bin/rfcomm bind rfcomm0 4D\:45\:7B\:B1\:5A\:2E 2, /usr/bin/rfcomm release rfcomm0
 
 Note the backslash-escaped colons in the MAC address -- sudoers treats
 ':' as a reserved character in command specs (like a comma or '='), so

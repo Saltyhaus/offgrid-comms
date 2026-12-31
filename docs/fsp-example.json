@@ -1,0 +1,34 @@
+{
+ "format": "offgrid-fsp/1",
+ "name": "Example Family Plan",
+ "version": 1,
+ "author": "N0CALL",
+ "updated": "2026-11-21",
+ "notes": "An example with made-up places and people. Your real plan stays private: never put it in a public repo.",
+ "scale": {"preset": "marsec", "title": "Family MARSEC"},
+ "levels": [
+  {"n": 1, "what": "All normal.", "comms": "Home repeater", "checkins": "None",
+   "bring": [], "measures": ["Radios charged", "Know rally points 1 and 2"], "emcon": 1, "my_emcon": 1},
+  {"n": 2, "what": "Something is going on nearby. Stay reachable.", "comms": "Home repeater, radios on and carried",
+   "checkins": "Every 4 hours", "bring": ["radio", "charger", "water"], "measures": ["Fuel and water topped up"],
+   "emcon": 2, "my_emcon": 2},
+  {"n": 3, "what": "Get everyone together.", "where": "Home, if it's safe. If not, rally point 2.",
+   "comms": "DMR simplex; analog FM if your radio can't", "checkins": "On arrival, then the top of each hour for 5 min",
+   "rally": "rally1", "bring": ["radios", "water", "something to eat", "meds"], "measures": ["Leave a note if you move on"],
+   "emcon": 3, "my_emcon": 3}
+ ],
+ "rally": [
+  {"id": "rally1", "name": "Home", "details": "Front door; key with the neighbour"},
+  {"id": "rally2", "name": "Second place", "details": "123 Example St", "who": "Go here if home isn't safe"},
+  {"id": "rally3", "name": "Adults decide", "details": ""}
+ ],
+ "contacts": [
+  {"name": "Out-of-area contact", "role": "relays messages", "phone": "555-0100", "radio": "HF 7.200 LSB 0800 daily"}
+ ],
+ "nets": [
+  {"name": "Family check-in", "freq_mhz": 446.000, "mode": "Voice", "windows": "daily 18:00-18:10", "min_level": 2,
+   "notes": "Analog FM simplex"},
+  {"name": "Out-of-area HF", "freq_mhz": 7.200, "mode": "Voice", "windows": "daily 15:00-15:30", "min_level": 3}
+ ],
+ "remind_min": 10
+}

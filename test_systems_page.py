@@ -29,10 +29,11 @@ class SystemsPageTests(unittest.TestCase):
         (d / "current.json").write_text(json.dumps({"name": "data", "time": "2026-10-25T17:02:00"}))
         self.assertEqual(self.sp.profile_state("kx3"), (["data"], "data", "2026-10-25T17:02:00"))
 
-    def test_bundled_tool_has_both_radios(self):
+    def test_bundled_tool_has_the_radios(self):
         import radio_profile
-        self.assertEqual(set(radio_profile.RADIOS), {"ft991a", "kx3"})
-        self.assertEqual(set(self.sp.PROFILE_IDS.values()), {"ft991a", "kx3"})
+        self.assertEqual(set(radio_profile.RADIOS), {"ft991a", "kx3", "tx500", "tx500mp"})
+        reach = set(self.sp.PROFILE_IDS.values()) | {radio_profile.profile_id({"hamlib_model": 2050, "lab599": "mp"})}
+        self.assertEqual(reach, set(radio_profile.RADIOS))   # every one reachable
 
 
 if __name__ == "__main__":

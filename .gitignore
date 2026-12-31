@@ -1,1 +1,4 @@
 __pycache__/
+
+# the app's own data folder (a test run once left one here)
+/offgrid-comms/

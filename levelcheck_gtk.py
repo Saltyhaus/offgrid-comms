@@ -59,6 +59,8 @@ class LevelCheckWindow:
             self.win.set_application(application)
         if transient_for:
             self.win.set_transient_for(transient_for)
+            if transient_for.get_modal():           # opened from Radio profiles: stay usable over it
+                self.win.set_modal(True)
         self.win.add_css_class("ogc")
         self.win.connect("close-request", self._on_close)
         self._build(default, device, rig)

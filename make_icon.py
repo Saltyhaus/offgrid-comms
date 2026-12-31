@@ -1,22 +1,29 @@
-"""Generate assets/icon.png: OffGrid Comms in the AG7JC logo colours --
-dark tile, signal arcs in amber and bone, and the amber signal dot every
-AG7JC mark ends in (same family as HF Contact and Shack Services).
-Run: python3 make_icon.py   (needs Pillow)
+"""The app icon (Dec 2026, Console theme): a graphite case, a dark glass screen,
+one glowing cyan signal wave and a green status light.
+
+  assets/icon.svg         the icon (32 px and up)
+  assets/icon-small.svg   16-24 px: no case, heavier wave
+  assets/icon.png         256 px, for the .desktop launcher
+  assets/icons/hicolor/<size>/apps/net.ag7jc.OffGridComms.png (+ scalable .svg),
+                          the window and About icon
+
+HBlinkX uses the same case and glass with three connected nodes and an amber
+light. Run this to make the PNGs again after changing the SVGs (needs rsvg-convert:
+apt install librsvg2-bin).
 """
+import shutil
+import subprocess
+import sys
+from pathlib import Path
 
-from PIL import Image, ImageDraw
-
-S = 1024
-BG, BONE, AMBER, RIM = "#121417", "#F3F1EC", "#F2A93B", "#2c3036"
-R = int(S * 0.22)
-
-img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-d = ImageDraw.Draw(img)
-d.rounded_rectangle((0, 0, S - 1, S - 1), radius=R, fill=RIM)
-d.rounded_rectangle((14, 14, S - 15, S - 15), radius=R - 14, fill=BG)
-cx, cy = 512, 600
-for i, r in enumerate((150, 250, 350)):
-    d.arc((cx - r, cy - r, cx + r, cy + r), 205, 335, fill=BONE if i % 2 else AMBER, width=56)
-d.ellipse((cx - 70, cy - 70, cx + 70, cy + 70), fill=AMBER)
-img.resize((256, 256), Image.LANCZOS).save("assets/icon.png")
-print("wrote assets/icon.png")
+HERE = Path(__file__).resolve().parent / "assets"
+if not shutil.which("rsvg-convert"):
+    sys.exit("needs rsvg-convert (apt install librsvg2-bin)")
+for size in (16, 24, 32, 48, 64, 128, 256, 512):
+    src = HERE / ("icon-small.svg" if size <= 24 else "icon.svg")
+    out = HERE / "icons" / "hicolor" / f"{size}x{size}" / "apps" / "net.ag7jc.OffGridComms.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), "-o", str(out), str(src)], check=True)
+shutil.copy(HERE / "icons/hicolor/256x256/apps/net.ag7jc.OffGridComms.png", HERE / "icon.png")
+shutil.copy(HERE / "icon.svg", HERE / "icons/hicolor/scalable/apps/net.ag7jc.OffGridComms.svg")
+print("icons written")

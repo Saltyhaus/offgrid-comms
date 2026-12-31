@@ -487,7 +487,7 @@ class OffGridCommsApp:
         # destination
         tk.Label(panel, text="Send to:", bg=PANEL_BG, fg=FG, font=m.font(10)).pack(
             anchor="w", pady=(m.px(8), m.px(2)))
-        home = mc["peers"][0] if mc["peers"] else "HOME"
+        home = mc["peers"][0] if mc["peers"] else "home"
         self.mail_dests = [(f"{home}\nhome", None)]
         self.mail_dests += [(f"{s}\nvia home", s) for s in mc.get("field_stations", [])
                             if s.upper() != (mc.get("mycall") or "").upper()]
@@ -694,7 +694,7 @@ class OffGridCommsApp:
     def queue_mail(self, body, need_gps=False, wx=None):
         mc = self.cfg["mercury"]
         if not mc.get("mycall"):
-            messagebox.showwarning("OffGrid Comms", "Set mercury.mycall in config.json first.")
+            messagebox.showwarning("OffGrid Comms", "Set this station up first: Systems > Station > Set up…")
             return
         label, to = self.mail_dests[self.mail_dest_var.get()]
         if wx:
@@ -717,10 +717,7 @@ class OffGridCommsApp:
         lat, lon = fix if fix else (None, None)
         if wx:
             body = f"{wx} {lat:.4f} {lon:.4f}"
-        if not mc.get("peers") or not mc.get("mycall"):
-            messagebox.showwarning("OffGrid Comms", "Set mercury.mycall and mercury.peers in config.json first.")
-            return
-        home = mc["peers"][0]
+        home = (mc.get("peers") or [""])[0]
         try:
             content = hf_mail.build_message(mc["mycall"], body, category=mc.get("category", "status"),
                                             to=to, lat=lat, lon=lon)
@@ -799,7 +796,7 @@ class OffGridCommsApp:
             first = self._mail_inbox_sig is None
             old_in = {f for f, _t, s in (self._mail_inbox_sig or ()) if s is None}
             self._mail_inbox_sig = sig
-            home = mc["peers"][0] if mc["peers"] else "HOME"
+            home = mc["peers"][0] if mc["peers"] else "home"
             t = self.mail_inbox_text
             t.configure(state="normal")
             t.delete("1.0", "end")
@@ -814,7 +811,7 @@ class OffGridCommsApp:
             t.configure(state="disabled")
             t.see("end")
             self.mail_inbox_title.configure(text=f"Messages ({len(msgs)} in)")
-            new_in = [x for x in msgs if x["file"] not in old_in]
+            new_in = [x for x in msgs if x["file"] not in old_in and (x.get("type") or "").lower() not in ("poll", "held")]
             if not first and new_in:
                 self._log(f"[ui] HF mail: {hf_mail.format_inbox_line(new_in[0])}")
                 self._flash_new_message()

@@ -33,224 +33,62 @@ Rollback: run.sh starts this UI; `OGC_UI=tk ./run.sh` (or ui_toolkit:
 installed, main.py falls back to Tk by itself.
 """
 
-import os
-import queue
-import re
-import socket
-import subprocess
-import threading
-import time
-import webbrowser
-from datetime import datetime
-from pathlib import Path
-
-import gi
-
-gi.require_version("Gtk", "4.0")
-gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
-
-import battery  # noqa: E402
-import config as cfgmod  # noqa: E402
-import hf_mail  # noqa: E402
-from bt_kiss import AnytoneKissTnc  # noqa: E402
-from modem_control import ModemControlClient  # noqa: E402
-from process_manager import OffGridStack, SleepInhibitor  # noqa: E402
-from systems_page import SystemsPage  # noqa: E402
-
-APP_ID = "net.ag7jc.OffGridComms"
-
-# Adw.ToolbarView / Adw.Breakpoint arrived in libadwaita 1.4 (Ubuntu 24.04
-# ships 1.5). main.py checks this and falls back to the Tk UI if it's older.
-MIN_ADW = (1, 4)
-
-BG = "#12161a"
-PANEL_BG = "#1a1f24"
-FG = "#cfd8dc"
-TEAL = "#00d9d9"
-ORANGE = "#ff9500"
-GREEN = "#33cc66"
-RED = "#ff4444"
-GRAY = "#5a6570"
-
-LIGHT_CLASSES = ("gray", "green", "red", "orange", "teal")
-CHANNEL_LIGHT = {"idle": "gray", "rx": "teal", "tx": "orange"}
-LINK_STYLE = {"off": "gray", "idle": "teal", "calling": "orange", "connected": "green", "failed": "red",
-              "paused": "orange"}
-
-CSS = f"""
-@define-color accent_color {TEAL};
-@define-color accent_bg_color #009a9a;
-@define-color accent_fg_color #ffffff;
-@define-color window_bg_color {BG};
-@define-color window_fg_color {FG};
-@define-color view_bg_color #0c0f12;
-@define-color view_fg_color {FG};
-@define-color headerbar_bg_color {BG};
-@define-color headerbar_fg_color {FG};
-@define-color card_bg_color {PANEL_BG};
-@define-color card_fg_color {FG};
-@define-color popover_bg_color {PANEL_BG};
-@define-color dialog_bg_color {PANEL_BG};
-@define-color destructive_bg_color #c62828;
-@define-color success_bg_color #1f8f4a;
-
-.ogc-title {{ color: {ORANGE}; font-family: monospace; font-weight: bold; letter-spacing: 1px; }}
-.ogc-call  {{ color: {TEAL}; font-family: monospace; font-weight: bold; }}
-.mono      {{ font-family: monospace; }}
-.readout   {{ font-family: monospace; color: {TEAL}; }}
-.dimmed    {{ opacity: 0.65; }}
-.c-gray    {{ color: {GRAY}; }}
-.c-green   {{ color: {GREEN}; }}
-.c-red     {{ color: {RED}; }}
-.c-orange  {{ color: {ORANGE}; }}
-.c-teal    {{ color: {TEAL}; }}
-
-.light {{ min-width: 12px; min-height: 12px; border-radius: 999px; background: {GRAY}; }}
-.light.green  {{ background: {GREEN};  box-shadow: 0 0 6px {GREEN}; }}
-.light.red    {{ background: {RED};    box-shadow: 0 0 6px {RED}; }}
-.light.orange {{ background: {ORANGE}; box-shadow: 0 0 6px {ORANGE}; }}
-.light.teal   {{ background: {TEAL};   box-shadow: 0 0 6px {TEAL}; }}
-
-.status-strip {{ background: {PANEL_BG}; padding: 4px 10px; border-bottom: 1px solid #262d33; }}
-.status-strip label {{ font-size: 0.9em; }}
-.linkstate {{ font-family: monospace; font-weight: bold; }}
-
-.chat {{ background: #0c0f12; }}
-.bubble {{ border-radius: 14px; padding: 6px 12px; }}
-.bubble.in     {{ background: #0e3b3d; }}
-.bubble.out    {{ background: #4a2f08; }}
-.bubble.queued {{ background: #262c32; }}
-.bubble .meta  {{ font-size: 0.8em; opacity: 0.7; }}
-.bubble .who   {{ font-weight: bold; color: {TEAL}; }}
-.compose {{ padding: 6px; background: {PANEL_BG}; border-top: 1px solid #262d33; }}
-
-/* solid colors replace libadwaita's own hover/pressed shading, so give
-   them their own -- otherwise a tap looks like nothing happened */
-.start-btn, .stop-btn, .busy-btn {{ color: white; font-weight: bold; background-image: none;
-                                    transition: background-color 90ms, box-shadow 90ms; }}
-.start-btn         {{ background-color: #1f8f4a; }}
-.start-btn:hover   {{ background-color: #28a85a; }}
-.start-btn:active  {{ background-color: #136134; box-shadow: inset 0 3px 6px rgba(0,0,0,0.55); }}
-.stop-btn          {{ background-color: #b71c1c; }}
-.stop-btn:hover    {{ background-color: #d32626; }}
-.stop-btn:active   {{ background-color: #7f1010; box-shadow: inset 0 3px 6px rgba(0,0,0,0.55); }}
-.busy-btn, .busy-btn:disabled {{ background-color: #3a444d; color: #e0e6ea; }}
-.start-btn:disabled, .stop-btn:disabled {{ opacity: 0.5; }}
-.mode-btn:checked {{ background: #009a9a; color: white; }}
-.setup-btn {{ font-weight: bold; min-width: 64px; }}
-.setup-btn.current {{ background-color: #009a9a; color: white; }}
-.setup-btn:active {{ background-color: #00797a; color: white; box-shadow: inset 0 3px 6px rgba(0,0,0,0.55); }}
-.hf-label {{ font-weight: bold; color: {GRAY}; }}
-.dest-btn:checked {{ background: #009a9a; color: white; }}
-
-textview.log, textview.netstat {{ font-family: monospace; font-size: 0.85em; }}
-.heard-head label {{ font-weight: bold; color: {GRAY}; }}
-"""
+from ui_common import *  # noqa: F401,F403
+import callhint  # noqa: E402
+import mercury_crypto  # noqa: E402
+import mercury_status  # noqa: E402
+import rig_recover  # noqa: E402
+from page_messages import MessagesMixin  # noqa: E402
+from page_plan import PlanMixin  # noqa: E402
+from page_radio import RadioMixin  # noqa: E402
+from page_vhf import VhfMixin  # noqa: E402
+from rig_display_gtk import PAGE_PAD  # noqa: E402
 
 
-def touchscreen_present():
-    """udev's database is world-readable and already tags the tablet's
-    panel as a touchscreen -- same check as touch_ui.py (copied so this
-    module doesn't import tkinter)."""
-    import glob
-    for path in glob.glob("/run/udev/data/c13:*"):
-        try:
-            with open(path, errors="replace") as f:
-                if "E:ID_INPUT_TOUCHSCREEN=1" in f.read():
-                    return True
-        except OSError:
-            continue
-    return False
-
-
-def adw_ok():
-    return (Adw.get_major_version(), Adw.get_minor_version()) >= MIN_ADW
-
-
-# -- small widget helpers ---------------------------------------------------
-
-class Light(Gtk.Box):
-    def __init__(self, color="gray"):
-        super().__init__(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
-        self.add_css_class("light")
-        self._color = None
-        self.set_color(color)
-
-    def set_color(self, color):
-        if color == self._color:
-            return
-        for c in LIGHT_CLASSES:
-            self.remove_css_class(c)
-        if color != "gray":
-            self.add_css_class(color)
-        self._color = color
-
-
-def set_text_color(widget, color):
-    for c in LIGHT_CLASSES:
-        widget.remove_css_class("c-" + c)
-    if color:
-        widget.add_css_class("c-" + color)
-
-
-def lit(label_text, color="gray"):
-    """A light with a caption, for the status strip / rows."""
-    box = Gtk.Box(spacing=5)
-    light = Light(color)
-    box.append(light)
-    box.append(Gtk.Label(label=label_text))
-    return box, light
-
-
-def button(label, cb, css=None, tooltip=None, icon=None):
-    b = Gtk.Button()
-    if icon:
-        content = Adw.ButtonContent(icon_name=icon, label=label)
-        b.set_child(content)
-    else:
-        b.set_label(label)
-    if css:
-        for c in css.split():
-            b.add_css_class(c)
-    if tooltip:
-        b.set_tooltip_text(tooltip)
-    b.connect("clicked", lambda _b: cb())
-    return b
-
-
-def wrap_label(text, css="dimmed", xalign=0.0):
-    lbl = Gtk.Label(label=text, wrap=True, xalign=xalign)
-    lbl.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-    if css:
-        for c in css.split():
-            lbl.add_css_class(c)
-    return lbl
-
-
-def text_view(css, monospace=True, wrap=Gtk.WrapMode.NONE):
-    tv = Gtk.TextView(editable=False, cursor_visible=False, monospace=monospace, wrap_mode=wrap)
-    tv.add_css_class(css)
-    tv.set_left_margin(8)
-    tv.set_right_margin(8)
-    tv.set_top_margin(6)
-    tv.set_bottom_margin(6)
-    return tv
-
-
-# -- the app -------------------------------------------------------------
-
-class OffGridWindow:
+class OffGridWindow(MessagesMixin, PlanMixin, RadioMixin, VhfMixin):
     def __init__(self, app):
         self.app = app
         self.cfg = cfgmod.load_config()
+        if mercury_crypto.end_of_session(self.cfg):      # "until HF stops", and HF isn't running yet
+            try:
+                mercury_crypto.apply_ini(self.cfg)
+                cfgmod.save_config(self.cfg, changed=["mercury"])
+            except OSError:
+                pass
+        self._repair_notes = []
+        try:
+            import repairs
+            repairs.undo_test_plan(log=self._repair_notes.append)
+        except Exception as e:                       # a repair must never stop OffGrid starting
+            self._repair_notes.append(f"[repair] skipped: {e}")
         self.stack = OffGridStack(self.cfg)
-        self.anytone = AnytoneKissTnc(self.cfg)
+        self.anytone = tncmod.Tnc(self.cfg)      # the TNC in use (Systems > Radios and TNCs)
+        self.aprs_store = aprs.Store()
+        import net_app
+        net_app.setup(self)
+        self.aprs_link = None
+        self._vhf_busy = None
+        self._rnsd_stopped_for_aprs = False
+        try:                                              # left marked by a crash: Reticulum gets its TNC back
+            if tncmod.rnsd_restore():
+                print("[vhf] Reticulum config: TNC interface put back (left off by an earlier run)")
+        except OSError:
+            pass
         self.inhibitor = SleepInhibitor()
+        self._recover = rig_recover.Recovery()       # rig control through a sleep or a USB reset
+        self._rig_watch_at = 0.0
         self.modem_client = None
         self._modem_connect_stop = threading.Event()
         self.event_q = queue.Queue()
         self._quitting = False
+        self._emcon = int(self.cfg.get("emcon") or 1)
+        self._burst = None                # EMCON 3: a Send now session in progress (start time)
+        self._burst_linked = False
+        self._lent = False                # HF radio lent to WSJT-X / JS8Call (rigctld only)
+        self._lent_seen = set()           # radio apps seen running since it was lent
+        self._lent_asked = False
+        self._fsp_load()
+        self._notices = notices.load()
 
         ui = self.cfg.get("ui") or {}
         prof = (ui.get("profile") or "auto").lower()
@@ -259,6 +97,14 @@ class OffGridWindow:
               f"libadwaita {Adw.get_major_version()}.{Adw.get_minor_version()}, "
               f"profile {'touch' if self.touch else 'desktop'}", flush=True)
 
+        gone = radio_devices.unset_radios(self.cfg["radios"])
+        if gone:                                   # placeholders older versions shipped, never set up
+            for n in gone:
+                self.cfg["radios"].pop(n, None)
+            if self.cfg.get("last_radio") in gone:
+                self.cfg["last_radio"] = next(iter(self.cfg["radios"]), None)
+            cfgmod.save_config(self.cfg, changed=["radios", "last_radio"])
+            print(f"[setup] removed radios never set up: {', '.join(gone)}", flush=True)
         radios = list(self.cfg["radios"].keys())
         last = self.cfg.get("last_radio")
         self.radio_names = radios
@@ -270,6 +116,11 @@ class OffGridWindow:
         self._rxmsg_until = 0.0
         self._link_state = "off"
         self._signal = {"snr": None, "bps": None}
+        self.signal_log = signal_log.SignalLog(self.cfg.get("mercury", {}).get("mycall"))
+        try:
+            hf_mail.purge_trash()        # deleted messages are kept 30 days for undo, then go
+        except OSError:
+            pass
         self._mail_sig = None
         self._last_queued = None
         self._heard_rows = []
@@ -277,10 +128,13 @@ class OffGridWindow:
 
         self._install_css(ui)
         self._build_window()
+        self._sync_status_bar()
         self._refresh_anytone_light()
 
         threading.Thread(target=self._start_rnsd_worker, daemon=True).start()
         GLib.timeout_add(200, self._poll_events)
+        self._sleep_watch = rig_recover.SleepWatch(self._before_sleep, self._after_wake, log=self._log)
+        self._sleep_watch.start()
         GLib.timeout_add(2000, self._poll_status)
         GLib.timeout_add(1500, self._poll_network_once)
         GLib.timeout_add(10000, self._poll_network_status)
@@ -289,8 +143,27 @@ class OffGridWindow:
     # ---------------------------------------------------------------- setup
 
     def _install_css(self, ui):
-        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
-        css = CSS
+        self._css_provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), self._css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        sm = Adw.StyleManager.get_default()
+        sm.connect("notify::dark", lambda *_a: (self.cfg.get("ui") or {}).get("theme") == "system"
+                   and self.apply_style())
+        self.apply_style()
+
+    def apply_style(self):
+        """(Re)load the theme and text size -- on start and when changed in Systems."""
+        ui = self.cfg.get("ui") or {}
+        name = themes.name_of(ui.get("theme"))
+        sm = Adw.StyleManager.get_default()
+        if name == "system":
+            sm.set_color_scheme(Adw.ColorScheme.DEFAULT)
+            pal = themes.resolve("system", sm.get_dark())
+        else:
+            pal = themes.resolve(name)
+            sm.set_color_scheme(Adw.ColorScheme.FORCE_LIGHT if pal["scheme"] == "light"
+                                else Adw.ColorScheme.FORCE_DARK)
+        css = themes.css(pal)
         # GTK already follows GNOME's display scaling and text-size setting.
         # On top of that the touch profile makes text and targets a bit
         # bigger; ui.gtk_scale in config.json overrides the factor.
@@ -304,19 +177,196 @@ class OffGridWindow:
             css += f"\nwindow.ogc {{ font-size: {11 * scale:.1f}pt; }}\n"
         if self.touch:
             css += ("\nwindow.ogc button { min-height: 40px; min-width: 40px; }"
+                    # the top bar's icons too: their own style shrank them under a fingertip (Dec 18)
+                    "\nwindow.ogc .sbar menubutton.sb-ic > button { min-height: 38px; min-width: 44px; }"
                     "\nwindow.ogc .light { min-width: 14px; min-height: 14px; }\n")
-        provider = Gtk.CssProvider()
         try:
-            provider.load_from_string(css)          # GTK >= 4.12
+            self._css_provider.load_from_string(css)          # GTK >= 4.12
         except AttributeError:
-            provider.load_from_data(css.encode())
-        Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            self._css_provider.load_from_data(css.encode())
+        self._console = bool(pal.get("console"))
+        self._sync_status_bar()
+
+    def _build_systems_area(self):
+        """Systems: the settings list as before; in Console, a STATION dashboard in front of it
+        (station_dash_gtk) with Station / Setup tabs."""
+        import station_dash_gtk
+        nav = self.systems.build()
+        self.station_dash = station_dash_gtk.StationDash(self)
+        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True,
+                                child=Adw.Clamp(maximum_size=1100, child=self.station_dash.station,
+                                                margin_start=PAGE_PAD, margin_end=PAGE_PAD, margin_bottom=12))
+        self.systems_stack = Gtk.Stack(vexpand=True)
+        self.systems_stack.add_named(sw, "station")
+        self.systems_stack.add_named(nav, "setup")
+        self.systems_stack.set_visible_child_name("setup")
+        self._dash_top = Adw.Clamp(maximum_size=1100, child=self.station_dash.top, margin_top=12,
+                                   margin_start=PAGE_PAD, margin_end=PAGE_PAD, margin_bottom=8, visible=False)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(self._dash_top)
+        box.append(self.systems_stack)
+        return box
+
+    def _set_narrow(self, on):
+        self._narrow = on
+        self._sync_nav()
+
+    def _sync_nav(self):
+        """Pages: Console + wide = the rail down the left; otherwise the title-bar tabs (wide) or
+        the bottom bar (narrow, set by the breakpoint)."""
+        if getattr(self, "nav_rail", None) is None:
+            return
+        console = getattr(self, "_console", False)
+        narrow = getattr(self, "_narrow", False)
+        rail = console and not narrow
+        self._rail_on = rail
+        self.nav_rail.box.set_visible(rail)
+        self.switcher.set_visible(not rail and not narrow)
+        # the Mail menu (Check mail, Pause mail, Pat) lives on the rail's Mail button only while the
+        # rail is there: Console at tablet width has the bottom bar instead, and the menu went with
+        # the hidden rail -- so it comes back to the top of Messages then
+        self.nav_rail.adopt_mail_menu(rail)
+        if hasattr(self, "_msg_head_bits"):
+            for wdg in self._msg_head_bits:
+                wdg.set_visible(not rail and not console)     # Console: the tab row has it all (Dec 20)
+            if not rail:
+                for wdg in (self.check_top_btn, self.mail_menu_btn):
+                    wdg.set_visible(self._band == "hf" or getattr(self, "_msg_all", False))
+                if console:                     # Console: Check mail is in the ☰ menu (Dec 22)
+                    self.check_top_btn.set_visible(False)
+            if console:                         # the ☰ in the tab row, rail or not (Dec 22)
+                self.mail_menu_btn.set_visible(True)
+
+    def _sync_status_bar(self):
+        """Console theme: the icon status bar (status_bar_gtk) in place of the status line,
+        with the TX audio button moved into it. Any other theme: the status line as before."""
+        if not hasattr(self, "status_bar"):
+            return
+        console = getattr(self, "_console", False)
+        self._strip.set_visible(not console)
+        self.status_bar.box.set_visible(console)
+        btn = self.tx_audio.button
+        if console:
+            self.status_bar.adopt_audio(btn)
+        elif btn.get_parent() is not self._strip:
+            if btn.get_parent() is not None:
+                btn.get_parent().remove(btn)
+            self._strip.insert_child_after(btn, self._strip_line)
+        self.tx_audio.console(console)
+        self._sync_radio_page(console)
+        if hasattr(self, "thread_list"):                 # conversation lights vs avatars
+            self._render_thread_list()
+            self._show_compose()
+            self.style_band_switch(console)
+            self._render_thread()                        # bubbles: who/time line on top in Console
+        if hasattr(self, "station_dash"):                # Systems: Station dashboard / Setup
+            self._dash_top.set_visible(console)
+            if console:
+                self.station_dash.tab["station"].set_active(True)
+                self.station_dash.show("station")
+            else:
+                self.systems_stack.set_visible_child_name("setup")
+        if hasattr(self, "net_display"):                 # Plan & Nets: the net screen and cards
+            self.net_display.box.set_visible(console)
+            self._net_clamp.set_visible(console)
+            self._net_scroll.set_visible(console)
+            self._plan_page.set_visible(not console)     # the old settings list, other themes only
+            if console:
+                self.net_display.render()
+                self.net_display.cards.render()
+        self._sync_nav()
+        self._update_status_line()
+
+    def _home_status(self):
+        """Home for the status bar: green linked or heard from in the last hour, amber when a
+        station is standing in for it, gray otherwise."""
+        import standin
+        mc = self.cfg["mercury"]
+        home = (mc.get("peers") or [""])[0].upper()
+        acting = standin.acting(mc)
+        if acting:
+            return {"call": home, "colour": "orange", "detail": f"Standing in for {acting}."}
+        hs = self.home_state()
+        if hs["state"] == "standin":
+            return {"call": home, "colour": "orange", "detail": standin.state_text(hs) + "."}
+        if hs["state"] == "lapsed":
+            return {"call": home, "colour": "gray", "detail": standin.state_text(hs) + "."}
+        if getattr(self, "_link_state", "") == "connected" and (getattr(self, "_link_peer", "") or "").upper() == home:
+            return {"call": home, "colour": "green", "detail": "Linked now."}
+        last = None
+        for t in getattr(self, "_threads", []):
+            if t.get("kind") == "home" and t.get("last") and t["last"].get("direction") != "out":
+                last = t["last"]["time"]
+        if last is not None:
+            mins = int((datetime.now() - last).total_seconds() // 60)
+            if mins <= 60:
+                return {"call": home, "colour": "green", "detail": f"Heard {mins} min ago."}
+            return {"call": home, "colour": "gray", "detail": f"Last heard {last:%a %H:%M}."}
+        return {"call": home, "colour": "gray", "detail": "Not heard from yet."}
+
+    def _crypto_snapshot(self):
+        """For the ENC lamps (status bar and rig screen): None when there's nothing to show; else
+        {"armed", "pending", "link", "text"}. pending: the setting differs from what the running
+        Mercury started with -- RESTART, so a setting that isn't in force never looks as if it were."""
+        if not self.stack.mercury_running:
+            return None
+        running = getattr(self.stack, "crypto_running", None)
+        if mercury_crypto.pending(self.cfg, running):
+            return {"armed": True, "pending": True, "link": None,
+                    "auto": mercury_crypto.on_demand(self.cfg),        # it restarts by itself: not a warning
+                    "on": mercury_crypto.run_mode(self.cfg) != "off",
+                    "text": mercury_crypto.pending_text(self.cfg, running)}
+        if not mercury_crypto.armed(self.cfg):
+            return None
+        link = getattr(self, "_link_crypto", None) if getattr(self, "_link_state", None) == "connected" else None
+        return {"armed": True, "pending": False, "link": link, "mode": mercury_crypto.settings(self.cfg)["mode"],
+                "text": mercury_crypto.status_text(self.cfg, link, getattr(self, "_link_fp", None))}
+
+    def _status_snapshot(self):
+        """What the icon status bar needs (status_bar.model)."""
+        st = self.stack
+        hf = bool(st.mercury_running or st.modem73_running)
+        rc = getattr(st, "rigctld", None)
+        snap = {"hf_on": hf, "radio": getattr(st, "rigctld_radio", None) or self.tx_audio.radio(),
+                "cat": (rc.is_running if rc is not None else None) if hf else None,
+                "mercury": {"running": st.mercury_running, "link": getattr(self.lights["link"], "_color", "gray"),
+                            "text": self.status_text.get_label()},
+                "outbox": getattr(self, "_outbox_n", 0),
+                "emcon": self._emcon, "emcon_name": emcon.name(self._emcon) if self._emcon > 1 else "",
+                "net": getattr(self, "_next_net", None),
+                "tx": getattr(self.lights["tx"], "_color", "gray") == "red",
+                "crypto": self._crypto_snapshot(),
+                "now": datetime.now(timezone.utc)}
+        if features.on(self.cfg, "vhf") and hasattr(self, "aprs_store"):
+            snap["vhf"] = {"state": self._vhf_state(), "text": self.aprs_status_text()}
+        if hasattr(self, "systems"):
+            g = self.systems.gps or {}
+            snap["gps"] = {"present": bool(g.get("present")), "grid": self.systems.grid()}
+        snap["home"] = self._home_status()
+        if self.battery_box.get_visible():
+            snap["battery"] = {"colour": getattr(self.lights["battery"], "_color", "gray"),
+                               "label": self.battery_label.get_label()}
+        return snap
+
+    @staticmethod
+    def _fills_screen(w, h, margin=100):
+        """A saved size about as big as a screen: open maximized, so the desktop fits it between its
+        own panels. Dec 22: the tablet saved 1280 wide with its dock hidden; with the dock back the
+        window ran ~70 px off the right edge (MIXED, the TX lamp and the title buttons cut off)."""
+        try:
+            mons = Gdk.Display.get_default().get_monitors()
+            sizes = [mons.get_item(i).get_geometry() for i in range(mons.get_n_items())]
+        except Exception:                        # noqa: BLE001 -- no display info: leave it
+            return False
+        return any(w >= g.width - margin or h > g.height for g in sizes) if sizes else False
 
     def _build_window(self):
         win = Adw.ApplicationWindow(application=self.app, title="OffGrid Comms")
         win.add_css_class("ogc")
-        win.set_default_size(*((900, 1000) if not self.touch else (800, 1200)))
+        w, h, maxed = cfgmod.window_size(self.cfg, (900, 1000) if not self.touch else (800, 1200))
+        win.set_default_size(w, h)
+        if maxed or self._fills_screen(w, h):
+            win.maximize()
         win.set_size_request(360, 480)
         win.connect("close-request", self._on_close_request)
         self.win = win
@@ -340,8 +390,10 @@ class OffGridWindow:
 
         menu = Gio.Menu()
         tools = Gio.Menu()
+        tools.append("Outbox…", "app.outbox")
         tools.append("Level check…", "app.levelcheck")
         tools.append("List sound cards", "app.soundcards")
+        tools.append("Show log", "app.showlog")
         tools.append("Save log to file", "app.savelog")
         menu.append_section(None, tools)
         win_sec = Gio.Menu()
@@ -350,38 +402,117 @@ class OffGridWindow:
         menu.append_section(None, win_sec)
         mb = Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu")
         header.pack_end(mb)
+        # the radio panel (TX-500): its button sits left of the menu, only while such a radio is picked
+        import radio_panel
+        self.radio_panel = radio_panel.RadioPanel(self)
+        header.pack_end(self.radio_panel.button)
+        self.stack.before_rigctld.append(self.radio_panel.release)   # HF takes the radio back first
+        self.stack.prepare_radio.append(self._data_setup_hook)       # ...and puts it on its DATA setup
 
         self.switcher_bar = Adw.ViewSwitcherBar(stack=self.view)
 
         tv = Adw.ToolbarView()
         tv.add_top_bar(header)
         tv.add_top_bar(self._build_status_strip())
-        self.toasts = Adw.ToastOverlay(child=self.view)
+        import status_bar_gtk
+        self.status_bar = status_bar_gtk.StatusBar(self)      # Console theme's icon bar
+        tv.add_top_bar(self.status_bar.box)
+        tv.add_top_bar(self._build_level_banner())
+        body = Gtk.Box()
+        self.nav_rail = None                                  # built once the pages exist
+        self._body = body
+        # a safety net: if a page ever needs more width than the window has (a screen size or
+        # text size nobody tried), it scrolls sideways instead of pushing the whole window past
+        # the screen's edge, where the right side (and Radio settings) got cut off
+        self.view_scroll = Gtk.ScrolledWindow(child=self.view, hexpand=True,
+                                              hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+                                              vscrollbar_policy=Gtk.PolicyType.NEVER)
+        body.append(self.view_scroll)
+        self.radio_panel.split.set_content(body)
+        self.toasts = Adw.ToastOverlay(child=self.radio_panel.split)
         tv.set_content(self.toasts)
         tv.add_bottom_bar(self.switcher_bar)
         win.set_content(tv)
 
+        # the TX-500 panel beside the page needs the page's narrowest (rail included) plus its own:
+        # about 1100 px on a desktop, 1330 with the tablet's bigger text. Below that it lies over
+        # the page instead -- side by side it made the window wider than the screen
+        side = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(f"max-width: {1400 if self.touch else 1150}px"))
+        side.add_setter(self.radio_panel.split, "collapsed", True)
+        win.add_breakpoint(side)     # first: Adwaita applies the last match, and the
+                                     # narrow one below also collapses the panel
         # narrow (tablet portrait / small window): switcher goes to the bottom
-        bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 860sp"))
+        # the rail plus the widest page: ~860 with normal text, ~930 with the tablet's bigger text
+        bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(f"max-width: {980 if self.touch else 860}sp"))
         bp.add_setter(self.switcher_bar, "reveal", True)
-        bp.add_setter(self.switcher, "visible", False)
+        self._narrow = False                                  # the title-bar switcher vs the rail: _sync_nav
+        bp.connect("apply", lambda *_a: self._set_narrow(True))
+        bp.connect("unapply", lambda *_a: self._set_narrow(False))
+        bp.add_setter(self.radio_panel.split, "collapsed", True)
         win.add_breakpoint(bp)
 
-        self.view.add_titled_with_icon(self._build_mail_page(), "mail", "HF Mail", "mail-unread-symbolic")
-        self.view.add_titled_with_icon(self._build_radio_page(), "radio", "Radio", "network-wireless-symbolic")
-        self.view.add_titled_with_icon(self._build_mesh_page(), "mesh", "Mesh", "network-workgroup-symbolic")
         self.systems = SystemsPage(self, Light)
-        self.view.add_titled_with_icon(self.systems.build(), "systems", "Systems", "emblem-system-symbolic")
-        self.view.add_titled_with_icon(self._build_log_page(), "log", "Log", "utilities-terminal-symbolic")
+        self.view.add_titled_with_icon(self._build_mail_page(), "mail", "Messages", "mail-unread-symbolic")
+        bp.add_setter(self.mail_split, "collapsed", True)
+        self.view.add_titled_with_icon(self._build_radio_page(), "radio", "Radios", "network-wireless-symbolic")
+        import map_page_gtk
+        import status_bar_gtk
+        status_bar_gtk._theme()                          # our icons (the map one) on the search path
+        self.map_page = map_page_gtk.MapPage(self)
+        self.view.add_titled_with_icon(self.map_page.box, "map", "Map", "ogc-map-symbolic")
+        self.view.add_titled_with_icon(self._build_plan_page(), "plan", "Plan & Nets", "security-high-symbolic")
+        self.view.add_titled_with_icon(self._build_systems_area(), "systems", "Systems", "emblem-system-symbolic")
+        self._log_page = self._build_log_page()          # shown in its own window (Systems > Log)
         self.mail_page = self.view.get_page(self.view.get_child_by_name("mail"))
+        import nav_rail_gtk
+        self.nav_rail = nav_rail_gtk.NavRail(self)          # Console: the pages down the left
+        self._body.prepend(self.nav_rail.box)
         self.view.connect("notify::visible-child-name", self._on_page_changed)
+        self.apply_features()
+        self.radio_panel.sync()
+        GLib.timeout_add_seconds(60, self._checkin_tick)
+        self._sleep_watch()
 
         win.present()
+        for n in self._repair_notes:
+            self._log(n)
+            if "removed" in n:
+                GLib.timeout_add_seconds(2, lambda m=n: (self.alert("Fixed: your plan is back", (lambda x: x[0].upper() + x[1:])(m.replace("[repair] ", ""))
+                                                                    + "."), False)[1])
+        # just restored: check what a backup can't carry (pairings, ports, programs)
+        import restore_check
+        if restore_check.take_note():
+            import backup_gtk
+            GLib.timeout_add_seconds(2, lambda: (backup_gtk.check_computer(self, after_restore=True), False)[1])
+        # Dec 30: after any restore (OffGrid's, Console's, Timeshift), is the station key the plan's?
+        GLib.timeout_add_seconds(3, lambda: (self._key_check(), False)[1])
+        # a new computer (no callsign yet): the first-run setup
+        if not self.cfg["mercury"].get("mycall") and not self.cfg.get("setup_done"):
+            GLib.timeout_add(400, self.open_setup, True)
+
+    def _key_check(self):
+        try:
+            import fsp, key_check, keys
+            if not keys.have_key():
+                return
+            res = key_check.check(self.cfg["mercury"].get("mycall"), keys.station_pub(create=False), fsp.load_all())
+        except Exception as e:                     # noqa: BLE001 -- never in the way of starting
+            self._log(f"[keys] couldn't check this station's key against the plan: {e}")
+            return
+        if not res:
+            return
+        self._log(f"[keys] this station's key ({res['my_words']}) isn't the one in {res['plan']} "
+                  f"({res['plan_words']}) -- home won't trust it")
+        if key_check.new_to_warn(res):
+            title, body = key_check.text(res, key_check.aside_has_plan_key(res))
+            self.alert(title, body)
 
     def _install_actions(self):
         for name, cb in (("levelcheck", self.open_level_check),
+                         ("outbox", self.show_outbox),
                          ("soundcards", self.list_sound_cards),
                          ("savelog", self.save_log),
+                         ("showlog", self.show_log),
                          ("hide", self.hide_window),
                          ("quit", self.quit_app)):
             a = Gio.SimpleAction.new(name, None)
@@ -391,6 +522,124 @@ class OffGridWindow:
     # ------------------------------------------------------------ status strip
 
     def _build_status_strip(self):
+        """One line on every tab: link, band, signal, battery, outbox. Tap it
+        for the Radios page. (The old row of lights is still built -- the code
+        sets them -- but only the line is shown.)"""
+        line = Gtk.Button(hexpand=True)
+        line.add_css_class("flat")
+        line.add_css_class("status-line")
+        line.set_tooltip_text("Radios page")
+        line.connect("clicked", lambda _b: self.view.set_visible_child_name("radio"))
+        lb = Gtk.Box(spacing=10)
+        self.status_light = Light()
+        lb.append(self.status_light)
+        self.status_text = Gtk.Label(label="HF off", xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
+        lb.append(self.status_text)
+        self.status_right = Gtk.Label(label="", xalign=1)
+        self.status_right.add_css_class("dimmed")
+        lb.append(self.status_right)
+        line.set_child(lb)
+        bar = Gtk.Box()
+        bar.add_css_class("status-strip")
+        bar.append(line)
+        self._strip, self._strip_line = bar, line
+        # is the radio's sound card sending audio? (shown while HF runs)
+        import tx_audio_gtk
+        self.tx_audio = tx_audio_gtk.TxAudio(self)
+        bar.append(self.tx_audio.button)
+        # your posture: EMCON and the plan's level -- tap for the Plan tab
+        self.status_posture = Gtk.Button(label="EMCON 1", tooltip_text="Plan & Nets page: level, status, EMCON")
+        self.status_posture.add_css_class("flat")
+        self.status_posture.add_css_class("status-line")
+        self.status_posture.connect("clicked", lambda _b: self.view.set_visible_child_name("plan"))
+        bar.append(self.status_posture)
+        self._old_strip = self._build_light_strip()
+        return bar
+
+    def _update_status_line(self):
+        if not hasattr(self, "status_text"):
+            return
+        st = self.stack
+        band = signal_log.band_of(self.signal_log.freq) if self.signal_log.freq else ""
+        sig = []
+        live = self._signal.get("live")
+        if self._signal.get("snr") is not None:
+            sig.append(("hear " if live else "SNR ") + f"{self._signal['snr']:+.0f} dB")
+        if live and self._signal.get("they") is not None:
+            sig.append("heard " + mercury_status.db_text(self._signal["they"], self._signal.get("they_edge")))
+        if self._signal.get("bps") is not None:
+            sig.append(f"{self._signal['bps']} bps")
+        if live and self._signal.get("progress"):
+            sig.append(mercury_status.progress_text(self._signal["progress"]))
+        home = self._home()
+        state = self._link_state
+        if self._lent:
+            holder = other_apps.radio_holder()
+            colour, text = "orange", "HF lent to other apps" + (f" · {holder} has the radio" if holder else "")
+        elif st.pat_running:
+            colour, text = "teal", "Pat on" + (" · Telnet + HF" if st.pat_has_hf else " · Telnet")
+        elif st.mail_paused:
+            colour, text = "orange", "Mail paused · Mercury lent out"
+        elif st.mercury_running and state == "connected":
+            peer = getattr(self, "_link_peer", None) or home
+            colour, text = "green", " · ".join([f"Linked {peer}"] + ([band] if band else []) + sig)
+        elif st.mercury_running and state == "calling":
+            peer = getattr(self, "_link_peer", None) or home
+            what = f"Call from {peer}…" if getattr(self, "_link_incoming", False) else f"Calling {peer}…"
+            colour, text = "orange", what + (f" · {band}" if band else "")
+        elif st.mercury_running and state == "failed" and getattr(self, "_retry_sentence", None):
+            colour, text = ("orange" if getattr(self, "_link_soft", False) else "red"), self._retry_sentence
+        elif st.mercury_running and state == "failed":
+            colour, text = "red", self.mail_link_label.get_label().capitalize()
+        elif st.mercury_running:
+            colour, text = "teal", "Listening for mail" + (f" · {band}" if band else "")
+        elif st.modem73_running:
+            colour, text = "teal", "Reticulum on HF" + (f" · {band}" if band else "")
+        else:
+            colour, text = "gray", "HF off"
+        text = text if text.startswith("HF") else f"HF: {text}"
+        if features.on(self.cfg, "vhf") and hasattr(self, "aprs_store"):
+            v = self._vhf_state()
+            text += {"aprs": f" · VHF: APRS {self.aprs_freq():.3f}", "mesh": " · VHF: mesh"}.get(v, " · VHF off")
+        if self._emcon >= 4:
+            colour = "red"
+        self.status_light.set_color(colour)
+        posture = [f"EMCON {self._emcon}" + (f" · {emcon.name(self._emcon)}" if self._emcon > 1 else "")]
+        if getattr(self, "_fsp", None):
+            st = getattr(self, "_fsp_state", None) or {}
+            try:
+                posture.append(fspmod.display_name(self._fsp, int(st.get("level") or 1)))
+                for q in getattr(self, "_fsps", []):         # another plan of yours that's raised: never hidden
+                    lv = fspmod.plan_level(st, q["_id"])[0]
+                    if q["_id"] != self._fsp["_id"] and lv > 1:
+                        posture.append(f"⚑ {q['name']}: {fspmod.level_label(q, lv)}")
+            except (KeyError, ValueError, TypeError):
+                pass
+        self.status_posture.set_label(" · ".join(posture))
+        grid = self.systems.grid() if hasattr(self, "systems") else None
+        if grid and (self.cfg.get("gps") or {}).get("show_grid"):
+            text += f" · {grid}"
+        if bool(grid) != getattr(self, "_pin_has", None):       # GPS came or went: pins follow
+            self._pin_has = bool(grid)
+            self.reset_location_pins()
+        if hasattr(self, "radio_grid"):
+            self.radio_grid.set_visible(bool(grid))
+            self.radio_grid.set_label(f"Grid {grid} (GPS)" if grid else "")
+        self.status_text.set_label(text)
+        right = []
+        if self.battery_box.get_visible():
+            right.append(self.battery_label.get_label().capitalize())
+        if getattr(self, "_outbox_n", 0):
+            right.append(f"Outbox {self._outbox_n}")
+        self.status_right.set_label(" · ".join(right))
+        if getattr(self, "_console", False) and hasattr(self, "status_bar"):
+            self.status_bar.show(self._status_snapshot())
+            if hasattr(self, "rig_display") and self.rig_display.box.get_mapped():
+                self.rig_display.render()          # TX/RX and the Mercury line follow at once
+            if hasattr(self, "_update_radio_tabs"):
+                self._update_radio_tabs()
+
+    def _build_light_strip(self):
         strip = Gtk.Box(spacing=14)
         strip.add_css_class("status-strip")
         # one row; on a narrow screen it scrolls sideways (swipe) instead of
@@ -428,365 +677,6 @@ class OffGridWindow:
         strip.append(right)
         return strip
 
-    # --------------------------------------------------------------- HF mail
-
-    def _build_mail_page(self):
-        mc = self.cfg["mercury"]
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-
-        top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
-                      margin_start=10, margin_end=10, margin_top=8, margin_bottom=6)
-
-        # Mercury on/off + radio in use
-        row = Gtk.Box(spacing=8)
-        hl = Gtk.Label(label="HF")
-        hl.add_css_class("hf-label")
-        row.append(hl)
-        row.append(self._hf_selector())
-        self.mail_radio_label = Gtk.Label(label="", xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
-        self.mail_radio_label.add_css_class("dimmed")
-        row.append(self.mail_radio_label)
-        # lend Mercury to HF Contact / Pat: stops only the connector
-        self.pause_btn = button("Pause mail", self.toggle_mail_pause, "flat",
-                                tooltip="Stop HF mail for a while so HF Contact, Pat or another "
-                                        "program can use this Mercury. Mercury and the radio stay on.",
-                                icon="media-playback-pause-symbolic")
-        self.pause_btn.set_sensitive(False)
-        row.append(self.pause_btn)
-        top.append(row)
-
-        # destination
-        home = mc["peers"][0] if mc.get("peers") else "HOME"
-        self.mail_dests = [(home, "home", None)]
-        self.mail_dests += [(s, "via home", s) for s in mc.get("field_stations", [])
-                            if s.upper() != (mc.get("mycall") or "").upper()]
-        dest_row = Gtk.Box(spacing=6)
-        dest_row.append(Gtk.Label(label="To:"))
-        dest_box = Gtk.Box(spacing=0, hexpand=True, homogeneous=True)
-        dest_box.add_css_class("linked")
-        self.dest_buttons = []
-        self.dest_notes = []
-        first = None
-        for call, note, _to in self.mail_dests:
-            b = Gtk.ToggleButton()
-            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            l1 = Gtk.Label(label=call)
-            l1.add_css_class("heading")
-            l2 = Gtk.Label(label=note)
-            l2.add_css_class("caption")
-            inner.append(l1)
-            inner.append(l2)
-            b.set_child(inner)
-            b.add_css_class("dest-btn")
-            b.connect("toggled", self._on_dest_toggled)
-            self.dest_notes.append((l2, note))
-            if first:
-                b.set_group(first)
-            else:
-                first = b
-            dest_box.append(b)
-            self.dest_buttons.append(b)
-        self._chat_cache = None
-        if first:
-            first.set_active(True)
-        dest_row.append(dest_box)
-        top.append(dest_row)
-
-        # outbox
-        ob = Gtk.Box(spacing=8)
-        self.mail_queue_label = Gtk.Label(label="Outbox: empty", xalign=0, hexpand=True)
-        ob.append(self.mail_queue_label)
-        self.clear_outbox_btn = button("Clear outbox", self.clear_mail_queue, "flat destructive-action",
-                                       icon="user-trash-symbolic")
-        ob.append(self.clear_outbox_btn)
-        ob.append(button("", self.open_mail_inbox, "flat", tooltip="Open the messages folder",
-                         icon="folder-open-symbolic"))
-        top.append(ob)
-        page.append(top)
-
-        # chat
-        self.chat_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
-        self.chat_list.add_css_class("chat")
-        self.chat_scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        self.chat_scroll.set_child(Adw.Clamp(maximum_size=1100, tightening_threshold=900,
-                                             child=self.chat_list))
-        self.chat_scroll.add_css_class("chat")
-        page.append(self.chat_scroll)
-
-        # compose bar: quick messages, text, GPS, send
-        comp = Gtk.Box(spacing=6)
-        comp.add_css_class("compose")
-        quick_pop = Gtk.Popover()
-        qgrid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=2,
-                            min_children_per_line=2, homogeneous=True, column_spacing=6, row_spacing=6,
-                            margin_start=6, margin_end=6, margin_top=6, margin_bottom=6)
-        items = [(q, lambda q=q: self.queue_mail(q)) for q in mc.get("quick_messages", [])]
-        items += [("Position report", lambda: self.queue_mail("Position report", need_gps=True)),
-                  ("WX here", lambda: self.queue_mail(None, wx="WX")),
-                  ("Marine WX", lambda: self.queue_mail(None, wx="WXM"))]
-
-        def quick(cb):
-            quick_pop.popdown()
-            cb()
-        for text, cb in items:
-            b = button(text, lambda cb=cb: quick(cb))
-            if text in ("Position report", "WX here", "Marine WX"):
-                b.add_css_class("suggested-action")
-            qgrid.append(b)
-        quick_pop.set_child(qgrid)
-        qb = Gtk.MenuButton(icon_name="view-list-bullet-symbolic", popover=quick_pop,
-                            tooltip_text="Quick messages, position, weather", direction=Gtk.ArrowType.UP)
-        comp.append(qb)
-
-        self.compose_entry = Gtk.Entry(hexpand=True, placeholder_text="Message…")
-        self.compose_entry.connect("activate", lambda _e: self._send_compose())
-        comp.append(self.compose_entry)
-
-        self.gps_toggle = Gtk.ToggleButton(icon_name="find-location-symbolic",
-                                           tooltip_text="Attach my GPS position")
-        self.gps_toggle.set_active(bool(mc.get("attach_gps", True)))
-        comp.append(self.gps_toggle)
-        comp.append(button("", self._send_compose, "suggested-action", tooltip="Queue for HF",
-                           icon="mail-send-symbolic"))
-        page.append(comp)
-        self._update_mail_radio_label()
-        return page
-
-    def _selected_dest(self):
-        for i, b in enumerate(self.dest_buttons):
-            if b.get_active():
-                return self.mail_dests[i]
-        return self.mail_dests[0]
-
-    def _update_mail_radio_label(self):
-        if self.stack.mail_paused:
-            after = int(self.cfg["mercury"].get("resume_mail_after") or 0)
-            back = (f" Mail comes back after {after // 60} min unused." if after >= 60 else
-                    f" Mail comes back after {after} s unused." if after else "")
-            self.mail_radio_label.set_label("Mail paused: Mercury is free for HF Contact, Pat…" + back)
-            return
-        self.mail_radio_label.set_label(
-            f"{self._radio} · audio {self.stack.mercury_audio_device(self._radio)}"
-            if self._radio else "no radio configured")
-
-    def _update_pause_button(self):
-        paused = self.stack.mail_paused
-        content = self.pause_btn.get_child()
-        content.set_label("Resume mail" if paused else "Pause mail")
-        content.set_icon_name("media-playback-start-symbolic" if paused else "media-playback-pause-symbolic")
-        if paused:
-            self.pause_btn.add_css_class("suggested-action")
-        else:
-            self.pause_btn.remove_css_class("suggested-action")
-        self.pause_btn.set_sensitive(self.stack.mercury_running and not self._hf_busy)
-
-    def toggle_mail_pause(self):
-        if self.stack.mail_paused:
-            self._resume_mail_now()
-        elif self._link_state in ("connected", "calling"):
-            self.confirm("A call with home is in progress",
-                         "Pausing mail now cuts it off. Anything not delivered stays in the outbox.",
-                         self._pause_mail_now, yes="Pause anyway", destructive=True)
-        else:
-            self._pause_mail_now()
-
-    def _pause_mail_now(self):
-        ok, msg = self.stack.pause_mail()
-        self._log(f"[ui] {msg}" if ok else f"[ui] couldn't pause mail: {msg}")
-        if ok:
-            self._set_mail_link("paused", "MAIL PAUSED")
-            self.toast("Mail paused. HF Contact or Pat can use Mercury now.")
-        self._update_mail_radio_label()
-        self._update_pause_button()
-        self._refresh_mail()
-
-    def _resume_mail_now(self, why=""):
-        ok, msg = self.stack.resume_mail()
-        self._log(f"[ui] {msg}{why}" if ok else f"[ui] couldn't resume mail: {msg}")
-        if ok:
-            self._set_mail_link("idle", "IDLE -- listening")
-            self.toast(f"{msg}{why}")
-        elif self.stack.mercury_running:
-            self.alert("Mail not resumed", msg[0].upper() + msg[1:] + ".")
-        self._update_mail_radio_label()
-        self._update_pause_button()
-        self._refresh_mail()
-
-    # ----------------------------------------------------------------- radio
-
-    def _build_radio_page(self):
-        page = Adw.PreferencesPage()
-
-        g = Adw.PreferencesGroup(title="Radio")
-        self.radio_row = Adw.ComboRow(title="Rig", model=Gtk.StringList.new(self.radio_names))
-        if self._radio in self.radio_names:
-            self.radio_row.set_selected(self.radio_names.index(self._radio))
-        self.radio_row.connect("notify::selected", self._on_radio_selected)
-        g.add(self.radio_row)
-
-        links = Adw.ActionRow(title="Rig link / audio", subtitle="from modem73 while it runs")
-        rl_box, self.rig_light = lit("rig")
-        au_box, self.audio_light = lit("audio")
-        links.add_suffix(rl_box)
-        links.add_suffix(au_box)
-        g.add(links)
-
-        self.freq_row = Adw.EntryRow(title="Set frequency (MHz)", show_apply_button=True)
-        self.freq_row.set_input_purpose(Gtk.InputPurpose.NUMBER)
-        self.freq_row.connect("apply", lambda _r: self.set_frequency())
-        self.freq_row.connect("entry-activated", lambda _r: self.set_frequency())
-        g.add(self.freq_row)
-
-        dial = Adw.ActionRow(title="Radio dial")
-        self.freq_readout = Gtk.Label(label="-- . --- MHz")
-        self.freq_readout.add_css_class("readout")
-        self.freq_readout.add_css_class("title-3")
-        dial.add_suffix(self.freq_readout)
-        g.add(dial)
-        page.add(g)
-
-        # Reticulum HF stack
-        g = Adw.PreferencesGroup(title="HF radio",
-                                 description="Who has the HF radio. Mercury = HF mail. Reticulum = rigctld + "
-                                             "modem73 (and MeshChatX, if it isn't running yet). They both need "
-                                             "the radio, so only one runs at a time; OFF leaves MeshChatX up.")
-        sel = self._hf_selector()
-        sel.set_margin_top(4)
-        sel.set_margin_bottom(4)
-        g.add(sel)
-        page.add(g)
-
-        # mode
-        g = Adw.PreferencesGroup(title="modem73 mode")
-        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
-                           max_children_per_line=4, min_children_per_line=2,
-                           column_spacing=6, row_spacing=6)
-        self.mode_buttons = {}
-        first = None
-        for name in self.cfg["modes"]:
-            b = Gtk.ToggleButton(label=name)
-            b.add_css_class("mode-btn")
-            if first:
-                b.set_group(first)
-            else:
-                first = b
-            b.set_active(name == self._mode)
-            b.connect("toggled", lambda b, n=name: b.get_active() and self.select_mode(n))
-            flow.append(b)
-            self.mode_buttons[name] = b
-        g.add(flow)
-        self.mode_desc = wrap_label("")
-        self.mode_desc.set_margin_top(6)
-        g.add(self.mode_desc)
-        self._refresh_mode_desc()
-        page.add(g)
-
-        # link status
-        g = Adw.PreferencesGroup(title="Link status (modem73)")
-        ch = Adw.ActionRow(title="Channel")
-        self.channel_light = Light()
-        ch.add_prefix(self.channel_light)
-        self.channel_state_label = Gtk.Label(label="IDLE")
-        self.channel_state_label.add_css_class("readout")
-        ch.add_suffix(self.channel_state_label)
-        g.add(ch)
-        self.readouts = {}
-        for name, default in (("SNR", "-- dB"), ("BER", "--"), ("Population", "--"), ("Occupancy", "--%")):
-            r = Adw.ActionRow(title=name)
-            v = Gtk.Label(label=default)
-            v.add_css_class("readout")
-            r.add_suffix(v)
-            g.add(r)
-            self.readouts[name] = v
-        page.add(g)
-
-        # heard stations
-        g = Adw.PreferencesGroup(title="Heard stations")
-        self.heard_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
-        self.heard_list.add_css_class("boxed-list")
-        self.heard_list.set_placeholder(wrap_label("Nothing heard yet.", xalign=0.5))
-        head = self._heard_row(("TIME", "CALLSIGN", "MODE", "SNR"))
-        head.add_css_class("heard-head")
-        g.add(head)
-        g.add(self.heard_list)
-        page.add(g)
-        return page
-
-    def _heard_row(self, values):
-        box = Gtk.Box(spacing=8, margin_start=12, margin_end=12, margin_top=6, margin_bottom=6)
-        for v, width, expand in zip(values, (8, 10, 12, 6), (False, True, True, False)):
-            lbl = Gtk.Label(label=v, xalign=0, width_chars=width, hexpand=expand,
-                            ellipsize=Pango.EllipsizeMode.END)
-            lbl.add_css_class("mono")
-            box.append(lbl)
-        return box
-
-    # ------------------------------------------------------------------ mesh
-
-    def _build_mesh_page(self):
-        page = Adw.PreferencesPage()
-
-        g = Adw.PreferencesGroup(title="MeshChatX",
-                                 description="On its own, without rigctld/modem73 -- for the anchor's "
-                                             "TCP link, LAN or the Anytone TNC.")
-        fb = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
-                         max_children_per_line=4, min_children_per_line=2,
-                         column_spacing=6, row_spacing=6)
-        self.mcx_btn = Gtk.Button()
-        self.mcx_btn.add_css_class("start-btn")
-        mcx_box = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
-        self.mcx_spinner = Gtk.Spinner(visible=False)
-        self.mcx_label = Gtk.Label(label="Start MeshChatX")
-        mcx_box.append(self.mcx_spinner)
-        mcx_box.append(self.mcx_label)
-        self.mcx_btn.set_child(mcx_box)
-        self.mcx_btn.connect("clicked", lambda _b: self._toggle_meshchatx())
-        self._mcx_busy = None            # None, "starting" or "stopping"
-        fb.append(self.mcx_btn)
-        fb.append(button("Open", self.open_meshchatx, "suggested-action", icon="web-browser-symbolic"))
-        fb.append(button("Announce", self.announce_meshchatx, None, icon="mark-location-symbolic"))
-        g.add(fb)
-        page.add(g)
-
-        g = Adw.PreferencesGroup(
-            title="VHF/UHF -- Anytone (Bluetooth KISS)",
-            description="Not part of the HF stack: binds the radio's Bluetooth TNC to /dev/rfcomm0 "
-                        "for Reticulum. If Connect says \"already bound\" but the link is dead "
-                        "(radio was out of range), use Reconnect.")
-        r = Adw.ActionRow(title="TNC", subtitle=f"{self.anytone.mac}  ch{self.anytone.channel}")
-        self.anytone_light = Light()
-        r.add_prefix(self.anytone_light)
-        self.anytone_status_label = Gtk.Label(label="not bound")
-        r.add_suffix(self.anytone_status_label)
-        g.add(r)
-        bx = Gtk.Box(spacing=6, homogeneous=True, margin_top=6)
-        bx.append(button("Connect", self.connect_anytone, "suggested-action"))
-        bx.append(button("Disconnect", self.disconnect_anytone, "destructive-action"))
-        bx.append(button("Reconnect", self.reconnect_anytone))
-        g.add(bx)
-        page.add(g)
-
-        g = Adw.PreferencesGroup(title="Network status")
-        hdr = Gtk.Box(spacing=6)
-        hdr.append(button("", self.refresh_network_status, "flat", tooltip="Refresh now",
-                          icon="view-refresh-symbolic"))
-        g.set_header_suffix(hdr)
-        r = Adw.ActionRow(title="Reticulum")
-        b1, self.rnsd_light = lit("rnsd")
-        b2, self.nomadnet_light = lit("propagation (nomadnet)")
-        r.add_suffix(b1)
-        r.add_suffix(b2)
-        g.add(r)
-        self.net_auto_row = Adw.SwitchRow(title="Auto-refresh every 10 s", active=True)
-        g.add(self.net_auto_row)
-        self.net_status_text = text_view("netstat")
-        sw = Gtk.ScrolledWindow(min_content_height=220, margin_top=8)
-        sw.set_child(self.net_status_text)
-        sw.add_css_class("card")
-        g.add(sw)
-        page.add(g)
-        return page
-
     # ------------------------------------------------------------------- log
 
     def _build_log_page(self):
@@ -806,17 +696,102 @@ class OffGridWindow:
         page.append(bar)
         return page
 
+    def _set_mail_dests(self):
+        """Home first, then this computer's field stations (never itself)."""
+        mc = self.cfg["mercury"]
+        home = mc["peers"][0] if mc.get("peers") else "HOME"
+        mine = (mc.get("mycall") or "").upper()
+        self.mail_dests = [(home, "home", None)]
+        seen = {home.upper(), mine}
+        for st in mc.get("field_stations", []):
+            st = str(st).strip().upper()
+            if st and st not in seen:
+                seen.add(st)
+                self.mail_dests.append((st, "via home", st))
+
+    def edit_station_names(self):
+        """This computer's field stations: your names for them (MSI, Offgrid,
+        Surface...), add one by callsign, or take one off. Each computer keeps
+        its own list; its own callsign is never in it."""
+        mc = self.cfg["mercury"]
+        names = dict(mc.get("station_names") or {})
+        mine = (mc.get("mycall") or "").upper()
+        calls = [d[0] for d in self.mail_dests[1:]]
+        lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        lb.add_css_class("boxed-list")
+        rows = {}
+        if mine:
+            r = Adw.EntryRow(title=f"{mine} (this one)")
+            r.set_text(names.get(mine, ""))
+            lb.append(r)
+            rows[mine] = (r, None)
+        for c in calls:
+            r = Adw.EntryRow(title=c)
+            r.set_text(names.get(c, names.get(c.upper(), "")))
+            rm = Gtk.ToggleButton(icon_name="user-trash-symbolic", valign=Gtk.Align.CENTER,
+                                  tooltip_text=f"Take {c} off this computer's list")
+            rm.add_css_class("flat")
+            rm.connect("toggled", lambda b, r=r: r.set_opacity(0.4 if b.get_active() else 1.0))
+            r.add_suffix(rm)
+            lb.append(r)
+            rows[c] = (r, rm)
+        add = Adw.EntryRow(title=f"Add a station: callsign (e.g. {callhint.ex(self.cfg, 4)})")
+        lb.append(add)
+
+        def done(rid):
+            if rid != "save":
+                return
+            new = []
+            for typed in add.get_text().replace(",", " ").upper().split():
+                try:
+                    call = hf_mail.normalize_callsign(typed)
+                except ValueError:
+                    self.alert("Not a callsign", f"'{typed}' doesn't look like a callsign. Nothing was saved.")
+                    return
+                if call != mine and call not in calls and call not in new:
+                    new.append(call)
+            keep = [c for c in calls if not (rows[c][1] and rows[c][1].get_active())]
+            gone = [c for c in calls if c not in keep]
+            mc["field_stations"] = keep + new
+            mc["station_names"] = {c: " ".join(r.get_text().split()) for c, (r, rm) in rows.items()
+                                   if r.get_text().strip() and not (rm and rm.get_active())}
+            if gone:
+                mc["direct_stations"] = [c for c in mc.get("direct_stations") or [] if c.upper() not in gone]
+            cfgmod.save_config(self.cfg, changed=["mercury"])
+            self._set_mail_dests()
+            self._mail_sig = None
+            self._refresh_mail()
+            for c in new:
+                self._ensure_peer(c)
+            bits = ([f"added {', '.join(new)}"] if new else []) + ([f"removed {', '.join(gone)}"] if gone else [])
+            self._log(f"[ui] stations: {'; '.join(bits) or 'names saved'}")
+            self.toast("Stations saved" + (f": {'; '.join(bits)}" if bits else ""))
+        self.ask("Stations", "This computer's field stations, with your names for them (shown on the Messages tab, "
+                 "callsign underneath). Add one by callsign; the bin takes one off this computer's list only.",
+                 done, [("cancel", "Cancel", None), ("save", "Save", "suggested")], default="save", extra=lb)
+
+    def show_log(self):
+        if not getattr(self, "_log_win", None):
+            self._log_win = Adw.Window(title="Log", transient_for=self.win, default_width=900,
+                                       default_height=640, hide_on_close=True)
+            tv = Adw.ToolbarView()
+            tv.add_top_bar(Adw.HeaderBar())
+            tv.set_content(self._log_page)
+            self._log_win.set_content(tv)
+        self._log_win.present()
+
     # -------------------------------------------------------------- dialogs
 
-    def ask(self, heading, body, on_response, responses, default=None):
+    def ask(self, heading, body, on_response, responses, default=None, extra=None, parent=None):
         """responses: [(id, label, style)] style in None/'suggested'/'destructive'.
         on_response(id) runs on the main loop. The first entry is the cancel/close one."""
         styles = {"suggested": Adw.ResponseAppearance.SUGGESTED,
                   "destructive": Adw.ResponseAppearance.DESTRUCTIVE}
+        parent = parent or self._top_window()          # a window of ours can ask over itself
         if hasattr(Adw, "AlertDialog"):
             d = Adw.AlertDialog(heading=heading, body=body)
         else:
-            d = Adw.MessageDialog(transient_for=self.win, heading=heading, body=body)
+            d = Adw.MessageDialog(transient_for=parent, heading=heading, body=body)
         for rid, label, style in responses:
             d.add_response(rid, label)
             if style:
@@ -825,6 +800,8 @@ class OffGridWindow:
         if default:
             d.set_default_response(default)
         d.set_body_use_markup(False)
+        if extra is not None:
+            d.set_extra_child(extra)
 
         def done(_d, rid):
             self._dialogs_open -= 1
@@ -833,9 +810,10 @@ class OffGridWindow:
         self._dialogs_open += 1
         self.last_dialog = d          # for the test harness
         if hasattr(Adw, "AlertDialog"):
-            d.present(self.win)
+            d.present(parent)
         else:
             d.present()
+        return d
 
     def confirm(self, heading, body, on_yes, yes="OK", destructive=False):
         self.ask(heading, body, lambda rid: on_yes() if rid == "yes" else None,
@@ -848,6 +826,101 @@ class OffGridWindow:
     def toast(self, text):
         self.toasts.add_toast(Adw.Toast(title=text, timeout=3))
 
+    def set_rx_acq_fold(self, on):
+        """Systems > Audio > Lighter listening (mercury.rx_acq_fold, process_manager.mercury_env)."""
+        mc = self.cfg["mercury"]
+        if bool(mc.get("rx_acq_fold")) == bool(on):
+            return
+        mc["rx_acq_fold"] = bool(on)
+        cfgmod.save_config(self.cfg, changed=["mercury"])
+        self._log(f"[mercury] lighter listening {'on' if on else 'off'} -- from Mercury's next start")
+        if self.stack.mercury_running:
+            self.toast("Lighter listening: used the next time Mercury starts")
+
+    def set_auto_data(self, on):
+        """The 'Set the radio up for what you're doing' switch (Systems and the radio's settings)."""
+        import data_setup
+        if data_setup.enabled(self.cfg) == bool(on):
+            return
+        data_setup.set_enabled(self.cfg, on)
+        cfgmod.save_config(self.cfg, changed=["radio_setup"])
+        self._log(f"[radio] DATA setup when HF starts: {'on' if on else 'off'}")
+        for owner in (getattr(self, "systems", None), getattr(self, "radio_settings", None)):
+            sw = getattr(owner, "auto_data", None)
+            if sw is not None and sw.get_active() != bool(on):
+                sw.set_active(bool(on))
+
+    def toast_action(self, text, label, action, timeout=8):
+        t = Adw.Toast(title=text, timeout=timeout, button_label=label)
+        t.connect("button-clicked", lambda *_a: action())
+        self.toasts.add_toast(t)
+
+    # ------------------------------------------------------- DATA setup on start
+
+    def _data_setup_hook(self, radio, why):
+        """Worker thread (HF starting): the radio onto its saved DATA setup, see data_setup.py."""
+        import data_setup
+        if not data_setup.enabled(self.cfg):
+            return
+        self.event_q.put(("log", f"[radio] {radio}: checking its DATA setup before {data_setup.WHY.get(why, why)}"))
+        self._wait_rigctld(radio)
+        res = data_setup.run(self.cfg, radio, why)
+        self.event_q.put(("call", lambda: self._data_setup_done(res)))
+
+    def _wait_rigctld(self, radio, secs=8.0):
+        """Worker thread: rigctld was often started a moment before the DATA check, which then
+        found it not answering yet ("connection refused", "didn't answer in time" -- Dec 21) and
+        left a setting off. Wait up to SECS for its port to open first."""
+        port = ((self.cfg.get("radios") or {}).get(radio) or {}).get("rigctld_port")
+        if not port:
+            return
+        try:
+            from systems_page import port_open
+        except ImportError:
+            return
+        end = time.time() + secs
+        while time.time() < end:
+            if port_open(port):
+                return
+            time.sleep(0.25)
+
+    def _data_setup_done(self, res):
+        import data_setup
+        level, text = data_setup.message(res)
+        for line in (res.get("out") or "").splitlines():
+            if line.strip():
+                self._log(f"[radio-profile] {line}")
+        if text:
+            self._log(f"[radio] {text}")
+        if level == "toast":
+            self.toast(text)
+        elif level == "caution":
+            if res["kind"] == "none":
+                voice = res.get("which") == "voice"
+                how = ("Set the radio up for voice by hand (USB/LSB or FM, your mic gain, compression, the "
+                       "filter you like), then Systems › Radios and TNCs › ⋯ › Save as VOICE. From then on "
+                       "it goes on by itself when you tune to a voice net." if voice else
+                       "Set the radio up for data by hand (DATA mode, a wide filter, squelch 0, NR/NB off, "
+                       "the power you want), stop HF, then Systems › Radios and TNCs › ⋯ › Save as DATA. "
+                       "From then on it goes on by itself whenever Mercury, Reticulum or WS/JS8Call start, "
+                       "or you tune to a data net.")
+                self.toast_action("⚠ " + text, "How", lambda: self.alert(
+                    f"Save a {'VOICE' if voice else 'DATA'} setup for the {res['radio']}",
+                    how + "\n\nDon't want this? Turn off 'Set the radio up for what you're doing' in the "
+                    "radio's settings (Radios page › ⚙)."))
+            else:
+                detail = "\n".join(res.get("failed") or []) or (res.get("out") or "").strip()[-800:]
+                self.toast_action("⚠ " + text, "Details", lambda: self.alert(
+                    f"{res['radio']}: DATA setup", (detail or text) + (
+                        "\n\nThe radio still reads " + res["mode"] + ". Set DATA on the radio, or "
+                        "press DATA in its settings." if res.get("voice") else "")))
+        return False
+
+    def toast_undo(self, text, undo):
+        t = Adw.Toast(title=text, timeout=8, button_label="Undo")
+        t.connect("button-clicked", lambda *_a: undo())
+        self.toasts.add_toast(t)
+
     # ---------------------------------------------------------------- log
 
     def _log(self, line):
@@ -857,7 +930,9 @@ class OffGridWindow:
         if not lines:
             return
         buf = self.log_buf
-        buf.insert(buf.get_end_iter(), "\n".join(lines) + "\n")
+        # a clock on every line: "when did that happen?" comes up a lot
+        stamp = time.strftime("%H:%M:%S ")
+        buf.insert(buf.get_end_iter(), "\n".join(stamp + str(x) for x in lines) + "\n")
         # keep it bounded -- Mercury logs a lot over a long session
         if buf.get_line_count() > 3000:
             start = buf.get_start_iter()
@@ -898,7 +973,22 @@ class OffGridWindow:
             names.append("MeshChatX")
         return names
 
+    def _remember_size(self):
+        """The window's size (and whether it's maximized) for next time."""
+        try:
+            w, h = self.win.get_default_size()     # GTK keeps this as the unmaximized size
+            want = {"w": int(w), "h": int(h), "max": bool(self.win.is_maximized())}
+        except Exception:
+            return
+        if w > 0 and h > 0 and self.cfg.get("window_size") != want:
+            self.cfg["window_size"] = want
+            try:
+                cfgmod.save_config(self.cfg, changed=["window_size"])
+            except OSError:
+                pass
+
     def _on_close_request(self, _win):
+        self._remember_size()
         if self._quitting:
             return False
         running = self._anything_running()
@@ -923,15 +1013,47 @@ class OffGridWindow:
         self.win.set_visible(True)
         self.win.present()
 
+    # -------------------------------------------------------------- setup
+
+    def open_setup(self, first_run=False):
+        import setup_gtk
+        self.setup_win = setup_gtk.SetupWindow(self, first_run=first_run)
+        return False
+
+    def make_kit(self):
+        import setup_gtk
+        setup_gtk.make_kit(self)
+
+    def restart_app(self):
+        self.systems._restart()
+
     def quit_app(self):
+        self._remember_size()
         self._quitting = True
         self._modem_connect_stop.set()
         self.inhibitor.release()
+        if getattr(self, "_sleep_watch", None):
+            self._sleep_watch.stop()
         try:
+            if getattr(self, "net_client", None):
+                self.net_client.stop()
+            self._aprs_stop()
+            if (self.anytone.kind == "ble" and self.anytone.is_bound()) or getattr(self.anytone, "_dw", None):
+                self.anytone.disconnect()          # the Bluetooth LE bridge (or OffGrid's Direwolf) goes with the app
+            if getattr(self, "_rnsd_released", False):
+                self._rnsd_give_back(restart=False)       # Reticulum's config as it was, for next time
             self.systems.shutdown()
+            self.radio_panel.stop()
             self.stack.stop_mercury()
             self.stop_all()
-            self.stack.stop_rnsd()
+            try:
+                import nomadnet_svc
+                line = nomadnet_svc.on_app_quit(self.cfg)   # unless it's set to run with the computer
+                if line:
+                    print(line)
+            except Exception:          # noqa: BLE001 -- quitting goes on regardless
+                pass
+            self.stack.stop_rnsd(riders=False)          # MeshChatX already stopped, NomadNet decided above
         finally:
             self.app.release_background()
             self.win.destroy()
@@ -943,804 +1065,283 @@ class OffGridWindow:
 
     # -------------------------------------------------------------- Mercury
 
-    # ------------------------------------------------- HF radio: who has it
-
-    HF_CHOICES = (("off", "OFF"), ("mercury", "MERCURY"), ("reticulum", "RETICULUM"))
-
-    def _hf_selector(self):
-        """OFF | MERCURY | RETICULUM -- the same switch on HF Mail and Radio."""
-        if not hasattr(self, "hf_selectors"):
-            self.hf_selectors = []
-            self._hf_busy = None
-        box = Gtk.Box(homogeneous=True, hexpand=False)
-        box.add_css_class("linked")
-        btns = {}
-        for key, label in self.HF_CHOICES:
-            b = Gtk.Button(label=label)
-            b.add_css_class("setup-btn")
-            b.connect("clicked", lambda _b, k=key: self._hf_clicked(k))
-            box.append(b)
-            btns[key] = b
-        self.hf_selectors.append(btns)
-        return box
-
-    def _hf_state(self):
-        if self.stack.mercury_running:
-            return "mercury"
-        if self.stack.modem73_running:
-            return "reticulum"
-        return "off"
-
-    def _update_hf_selector(self):
-        cur, busy = self._hf_state(), self._hf_busy
-        for btns in self.hf_selectors:
-            for key, label in self.HF_CHOICES:
-                b = btns[key]
-                b.set_label("STARTING…" if busy == key else label)
-                b.set_sensitive(not busy)
-                if key == (busy or cur):
-                    b.add_css_class("current")
-                else:
-                    b.remove_css_class("current")
-
-    def _update_mercury_button(self):
-        self._update_hf_selector()
-
-    def _hf_clicked(self, target):
-        if self._hf_busy:
-            return
-        if target == "mercury" and self.stack.mail_paused:
-            self._resume_mail_now()
-            return
-        if target == self._hf_state():
-            self.toast({"off": "HF radio is already off", "mercury": "Mercury is already running",
-                        "reticulum": "Reticulum is already on HF"}[target])
-            return
-        if target == "mercury":
-            self.start_mercury()          # outbox warning + stops modem73 (asks first)
-        elif target == "reticulum":
-            self.start_all()              # stops Mercury (asks first)
-        else:
-            self.hf_off()
-
-    def _radio_plugged(self, radio):
-        dev = self.cfg["radios"].get(radio, {}).get("device", "")
-        if dev and not os.path.exists(dev):
-            others = [name for name, r in self.cfg["radios"].items()
-                      if name != radio and r.get("device") and os.path.exists(r["device"])]
-            hint = (f"\n\nPlugged in right now: {', '.join(others)} -- pick it on the Radio page."
-                    if others else "\n\nCheck the USB cable and that the radio is on.")
-            self.alert(f"The {radio} isn't connected", f"Its serial port isn't there:\n{dev}{hint}")
-            return False
-        return True
-
-    def hf_off(self):
-        stopped = []
-        if self.stack.mercury_running:
-            self.stop_mercury()
-            stopped.append("Mercury")
-        if self.stack.modem73_running:
-            self._modem_connect_stop.set()
-            if self.modem_client:
-                self.modem_client.close()
-                self.modem_client = None
-            self.stack.stop_modem73_and_rigctld()
-            self._log("[ui] Reticulum on HF stopped (modem73 + rigctld) -- MeshChatX keeps running")
-            stopped.append("Reticulum")
-        self._update_hf_selector()
-        self.toast(f"HF radio off ({' and '.join(stopped)} stopped)" if stopped else "HF radio is off")
-
-    def start_mercury(self):
-        radio = self._radio
-        if not self._radio_plugged(radio):
-            return
-
-        def go():
-            self._remember_radio(radio)
-            if self.stack.modem73_running:
-                self.confirm("modem73 is using the radio",
-                             "Stop the Reticulum HF stack and start Mercury instead? MeshChatX keeps running.",
-                             lambda: self._start_mercury_now(radio, stop_modem=True), yes="Start Mercury")
-            else:
-                self._start_mercury_now(radio)
-
-        # Anything in the outbox goes out on the air as soon as the
-        # connector is up -- say so before keying the radio.
-        mc = self.cfg["mercury"]
-        n = sum(len(v) for v in hf_mail.queued(mc["outgoing_dir"], mc["peers"]).values())
-        if n:
-            self.confirm("Messages waiting in the outbox",
-                         f"{n} message{'s' if n != 1 else ''} will be sent on the air as soon as "
-                         f"Mercury is up on the {radio}.", go, yes="Start Mercury")
-        else:
-            go()
-
-    def _start_mercury_now(self, radio, stop_modem=False):
-        if stop_modem:
-            self._modem_connect_stop.set()
-            if self.modem_client:
-                self.modem_client.close()
-                self.modem_client = None
-            self.stack.stop_modem73_and_rigctld()
-            self._log("[ui] modem73 stopped to free the radio for Mercury")
-        audio = self.stack.mercury_audio_device(radio)
-        self._log(f"[ui] starting Mercury on {radio} (audio {audio})")
-        self._set_mail_link("calling", "STARTING…")
-        self._hf_busy = "mercury"
-        self._update_hf_selector()
-        threading.Thread(target=self._start_mercury_worker, args=(radio,), daemon=True).start()
-
-    def _start_mercury_worker(self, radio):
-        ok, msg = self.stack.start_mercury(radio)
-        self.event_q.put(("mercury_result", (ok, msg)))
-
-    def stop_mercury(self):
-        self.stack.stop_mercury()
-        self._set_mail_link("off", "OFF")
-        self._log("[ui] Mercury and connector stopped")
-        self._update_mercury_button()
-        self._refresh_mail()
-
-    def open_level_check(self):
-        import levelcheck_gtk
-        if getattr(self, "_levelcheck", None) and self._levelcheck.alive:
-            self._levelcheck.win.present()
-            return
-
-        def busy():
-            if self.stack.mercury_running:
-                return "Stop Mercury first -- it holds the sound card and the radio."
-            if self.stack.modem73_running:
-                return "Stop the Reticulum HF stack (modem73) first -- it holds the sound card and the radio."
-            return None
-
-        self._levelcheck = levelcheck_gtk.LevelCheckWindow(
-            presets=levelcheck_gtk.presets_from_offgrid_config(self.cfg),
-            default=self._radio, busy_check=busy, transient_for=self.win, application=self.app)
-
-    def list_sound_cards(self):
-        def work():
-            try:
-                r = subprocess.run(["arecord", "-l"], capture_output=True, text=True, timeout=5)
-                text = r.stdout or r.stderr
-            except (OSError, subprocess.TimeoutExpired) as e:
-                text = f"arecord failed: {e}"
-            cards = re.findall(r"^card (\d+): (\S+) \[(.*?)\], device (\d+)", text, re.M)
-            lines = ["[ui] sound cards (use plughw:CARD=<id>,DEV=<n> as mercury_audio):"]
-            lines += [f"    plughw:CARD={cid},DEV={dev}   ({name}, card {num})"
-                      for num, cid, name, dev in cards] or ["    " + text.strip()]
-            lines.append(f"[ui] {self._radio} is set to {self.stack.mercury_audio_device(self._radio)}")
-            for line in lines:
-                self.event_q.put(("log", line))
-            self.event_q.put(("show_log", None))
-        threading.Thread(target=work, daemon=True).start()
-
-    def _set_mail_link(self, state, text):
-        self.mail_link_label.set_label(text)
-        set_text_color(self.mail_link_label, LINK_STYLE.get(state, None))
-        self._link_state = state
-        self.lights["link"].set_color({"connected": "green", "calling": "orange", "failed": "red"}.get(state, "gray"))
-        if state in ("off", "idle", "failed"):
-            self.lights["tx"].set_color("gray")
-        if state != "connected":
-            self._signal = {"snr": None, "bps": None}
-            self.mail_signal_label.set_label("")
-
-    def _apply_activity(self, act):
-        kind, value = act
-        if kind == "ptt":
-            self.lights["tx"].set_color("red" if value else "gray")
-        elif kind in ("snr", "bps"):
-            self._signal[kind] = value
-            snr, bps = self._signal["snr"], self._signal["bps"]
-            parts = []
-            if snr is not None:
-                parts.append(f"SNR {snr:+.1f} dB")
-            if bps is not None:
-                parts.append(f"{bps} bps")
-            color = "gray"
-            if snr is not None:
-                color = "green" if snr >= 8 else ("orange" if snr >= 0 else "red")
-            self.mail_signal_label.set_label("  ".join(parts))
-            set_text_color(self.mail_signal_label, color)
-        elif kind == "rx_msg":
-            self._flash_new_message()
-
-    def _flash_new_message(self, seconds=60):
-        self._rxmsg_until = time.time() + seconds
-        self.lights["rxmsg"].set_color("green")
-        if self.view.get_visible_child_name() != "mail":
-            self.mail_page.set_needs_attention(True)
-
-    # ------------------------------------------------------ composing / queue
-
-    def _send_compose(self):
-        text = self.compose_entry.get_text().strip()
-        if not text:
-            return
-        self.queue_mail(text, from_compose=True)
-
-    def queue_mail(self, body, need_gps=False, wx=None, from_compose=False):
-        mc = self.cfg["mercury"]
-        if not mc.get("mycall"):
-            self.alert("No callsign", "Set mercury.mycall in config.json first.")
-            return
-        _call, _note, to = self._selected_dest()
-        if wx:
-            to = None   # home answers WX requests; it would relay one addressed elsewhere
-        want_gps = bool(wx or need_gps or self.gps_toggle.get_active())
-        self._log("[ui] getting a GPS fix…" if want_gps else "[ui] preparing message")
-        if want_gps:
-            self.toast("Getting a GPS fix…")
-
-        def work():
-            fix = hf_mail.gps_fix() if want_gps else None
-            self.event_q.put(("mail_ready", (body, to, wx, need_gps, fix, from_compose)))
-        threading.Thread(target=work, daemon=True).start()
-
-    def _mail_ready(self, body, to, wx, need_gps, fix, from_compose):
-        mc = self.cfg["mercury"]
-        if (wx or need_gps) and not fix:
-            self.alert("No GPS fix",
-                       "gpsd has no position, so this message can't be built. Try near a window or outside.")
-            return
-        lat, lon = fix if fix else (None, None)
-        if wx:
-            body = f"{wx} {lat:.4f} {lon:.4f}"
-        if not mc.get("peers") or not mc.get("mycall"):
-            self.alert("Message not queued", "Set mercury.mycall and mercury.peers in config.json first.")
-            return
-        home = mc["peers"][0]
-        try:
-            content = hf_mail.build_message(mc["mycall"], body, category=mc.get("category", "status"),
-                                            to=to, lat=lat, lon=lon)
-        except ValueError as e:
-            self.alert("Message not queued", str(e))
-            return
-        dest = f"{to} (relayed by {home})" if to else home
-        when = ("The connector will call it on the air right away."
-                if self.stack.connector_running else
-                "Mail is paused: it goes out when mail resumes." if self.stack.mail_paused else
-                "It goes out on the air next time you start Mercury.")
-        pos = f"\nPosition: {lat:.4f}, {lon:.4f}" if fix else ""
-
-        def do_queue():
-            path = hf_mail.queue_message(mc["outgoing_dir"], home, content)
-            try:
-                hf_mail.save_sent_copy(mc["sent_dir"], path, content)
-            except OSError as e:
-                self._log(f"[ui] couldn't keep a copy for the message list: {e}")
-            self._log(f"[ui] queued {path.name} for {dest}: {body}")
-            if from_compose:
-                self.compose_entry.set_text("")
-            self._refresh_mail(scroll=True)
-
-        self.ask(f"Queue HF message to {dest}?", f"{body}{pos}\n\n{when}",
-                 lambda rid: do_queue() if rid == "yes" else self._log("[ui] message not queued"),
-                 [("no", "Cancel", None), ("yes", "Queue", "suggested")], default="yes")
-
-    def clear_mail_queue(self):
-        mc = self.cfg["mercury"]
-        q = hf_mail.queued(mc["outgoing_dir"], mc["peers"])
-        files = [p for paths in q.values() for p in paths]
-        if not files:
-            return
-
-        def do_clear():
-            for p in files:
-                try:
-                    p.unlink()
-                except OSError as e:
-                    self._log(f"[ui] could not delete {p}: {e}")
-            hf_mail.delete_sent_copies(mc["sent_dir"], [p.name for p in files])
-            self._log(f"[ui] outbox cleared ({len(files)} message(s))")
-            self._refresh_mail()
-        self.confirm("Clear the outbox?", f"Delete {len(files)} unsent message(s)? They won't go out.",
-                     do_clear, yes="Delete", destructive=True)
-
-    def open_mail_inbox(self):
-        path = Path(self.cfg["mercury"]["incoming_dir"]).expanduser()
-        path.mkdir(parents=True, exist_ok=True)
-        Gtk.FileLauncher.new(Gio.File.new_for_path(str(path))).launch(self.win, None, None, None) \
-            if hasattr(Gtk, "FileLauncher") else \
-            subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-    def _refresh_mail(self, scroll=False):
-        mc = self.cfg["mercury"]
-        merc, conn = self.stack.mercury_running, self.stack.connector_running
-        self.lights["mercury"].set_color("green" if merc else "gray")
-        self.lights["connector"].set_color("green" if conn else "gray")
-        if not merc and self.mail_link_label.get_label() not in ("OFF", "STARTING…"):
-            self._set_mail_link("off", "OFF")
-        if self._rxmsg_until and time.time() > self._rxmsg_until:
-            self._rxmsg_until = 0.0
-            self.lights["rxmsg"].set_color("gray")
-        if not self._hf_busy:
-            self._update_hf_selector()
-        if self.stack.mail_paused and not merc:
-            self.stack.mail_paused = False
-        self._update_pause_button()
-        self._update_mail_radio_label()
-
-        q = hf_mail.queued(mc["outgoing_dir"], mc["peers"])
-        queued_names = {p.name for paths in q.values() for p in paths}
-        if self._last_queued is not None:
-            for name in self._last_queued - queued_names:
-                if hf_mail.mark_delivered(mc["sent_dir"], name):
-                    self._log(f"[ui] HF mail delivered: {name}")
-        self._last_queued = queued_names
-        n = sum(len(v) for v in q.values())
-        if n:
-            per = ", ".join(f"{len(v)} for {k}" for k, v in q.items() if v)
-            self.mail_queue_label.set_label(f"Outbox: {per}")
-            set_text_color(self.mail_queue_label, "orange")
-        else:
-            self.mail_queue_label.set_label("Outbox: empty")
-            set_text_color(self.mail_queue_label, None)
-        self.clear_outbox_btn.set_sensitive(bool(n))
-
-        msgs = hf_mail.inbox(mc["incoming_dir"])
-        chat = hf_mail.conversation(mc["incoming_dir"], mc["sent_dir"], queued_names)
-        sig = tuple((x["file"], x["time"], x.get("status")) for x in chat)
-        if sig == self._mail_sig:
-            if scroll:
-                self._chat_to_end()
-            return
-        first = self._mail_sig is None
-        old_in = {f for f, _t, s in (self._mail_sig or ()) if s is None}
-        self._mail_sig = sig
-        home = mc["peers"][0] if mc.get("peers") else "HOME"
-        self._chat_cache = (chat, home)
-        self._render_thread()
-        new_in = [x for x in msgs if x["file"] not in old_in]
-        if not first and new_in:
-            self._log(f"[ui] HF mail: {hf_mail.format_inbox_line(new_in[0])}")
-            self._flash_new_message()
-            current = self._selected_dest()[0]
-            for x in new_in:
-                t = self._thread_of(x, home)
-                if t != current:
-                    self._mark_dest_new(t)
-
-    # -- one conversation per destination ----------------------------------
-    #
-    # Home thread: what we sent home, home's replies/forecasts, and anything
-    # from a station we don't have a button for. A field station's thread:
-    # what we sent "to:" it (relayed by home) and what it sent us via home.
-
-    def _thread_of(self, x, home):
-        calls = [c.upper() for c, _n, _t in self.mail_dests]
-        if x.get("direction") == "out":
-            key = (x.get("to") or home).upper()
-        elif x.get("relayed_by") and x.get("type") != "reply":
-            key = (x.get("callsign") or home).upper()
-        else:
-            key = home.upper()
-        return key if key in calls else home.upper()
-
-    def _render_thread(self, scroll=True):
-        if not self._chat_cache:
-            return
-        chat, home = self._chat_cache
-        current = self._selected_dest()[0].upper()
-        self._render_chat([x for x in chat if self._thread_of(x, home) == current], home, current)
-
-    def _mark_dest_new(self, call):
-        for i, (c, _n, _t) in enumerate(self.mail_dests):
-            if c.upper() == call.upper():
-                lbl, note = self.dest_notes[i]
-                lbl.set_label(f"● new · {note}")
-                set_text_color(lbl, "orange")
-
-    def _on_dest_toggled(self, b):
-        if not b.get_active():
-            return
-        i = self.dest_buttons.index(b)
-        lbl, note = self.dest_notes[i]
-        lbl.set_label(note)
-        set_text_color(lbl, None)
-        self._render_thread()
-
-    def _render_chat(self, chat, home, thread=None):
-        lb = self.chat_list
-        child = lb.get_first_child()
-        while child:
-            nxt = child.get_next_sibling()
-            lb.remove(child)
-            child = nxt
-        if not chat:
-            lb.append(wrap_label(
-                f"No messages with {thread} yet." if thread and thread != home.upper() else
-                "No messages yet. Reports you send and replies from home show up here.", xalign=0.5))
-        last_day = None
-        for x in chat:
-            day = x["time"].date()
-            if day != last_day:
-                sep = Gtk.Label(label=x["time"].strftime("%a %b %d"))
-                sep.add_css_class("caption")
-                sep.add_css_class("dimmed")
-                sep.set_margin_top(8)
-                row = Gtk.ListBoxRow(activatable=False, selectable=False, child=sep)
-                lb.append(row)
-                last_day = day
-            lb.append(self._bubble(x, home))
-        self._chat_to_end()
-
-    def _bubble(self, x, home):
-        out = x.get("direction") == "out"
-        body = x.get("body", "")
-        t = x["time"].strftime("%H:%M")
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        box.add_css_class("bubble")
-        if out:
-            sent = x.get("status") == "sent"
-            box.add_css_class("out" if sent else "queued")
-            dest = x.get("to") or home
-            via = f" via {home}" if x.get("to") else ""
-            meta = f"{t} · to {dest}{via} · " + ("✓ sent" if sent else "⏳ queued -- goes out next link")
-        else:
-            box.add_css_class("in")
-            sender = "HOME" if x.get("type") == "reply" else x.get("callsign", "?")
-            via = f" via {x['relayed_by']}" if x.get("relayed_by") else ""
-            who = Gtk.Label(label=f"{sender}{via}", xalign=0)
-            who.add_css_class("who")
-            box.append(who)
-            meta = t
-        lbl = Gtk.Label(label=body, wrap=True, xalign=0, selectable=False, max_width_chars=42)
-        lbl.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        box.append(lbl)
-        m = Gtk.Label(label=meta, xalign=1 if out else 0, wrap=True)
-        m.add_css_class("meta")
-        box.append(m)
-        holder = Gtk.Box(margin_start=10 if not out else 60, margin_end=10 if out else 60,
-                         margin_top=3, margin_bottom=3)
-        box.set_halign(Gtk.Align.END if out else Gtk.Align.START)
-        box.set_hexpand(True)
-        holder.append(box)
-        return Gtk.ListBoxRow(activatable=False, selectable=False, child=holder)
-
-    def _chat_to_end(self):
-        def go():
-            adj = self.chat_scroll.get_vadjustment()
-            adj.set_value(adj.get_upper() - adj.get_page_size())
-            return False
-        GLib.timeout_add(60, go)
-
-    # ----------------------------------------------------------- radio/mode
-
-    def _remember_radio(self, radio):
-        if self.cfg.get("last_radio") != radio:
-            self.cfg["last_radio"] = radio
-            cfgmod.save_config(self.cfg)
-
-    def _on_radio_selected(self, row, _pspec):
-        i = row.get_selected()
-        if i == Gtk.INVALID_LIST_POSITION or i >= len(self.radio_names):
-            return
-        radio = self.radio_names[i]
-        if radio == self._radio:
-            return
-        self._radio = radio
-        self._update_mail_radio_label()
-        self._remember_radio(radio)
-        self.freq_readout.set_label("-- . --- MHz")
-        if not (self.stack.modem73 and self.stack.modem73.is_running):
-            return
-        self._log(f"[ui] switching radio to {radio} -- this bounces modem73, MeshChatX stays up")
-        threading.Thread(target=self._switch_radio_worker, args=(radio, self._mode), daemon=True).start()
-
-    def _switch_radio_worker(self, radio, mode):
-        if self.modem_client:
-            self.modem_client.close()
-            self.modem_client = None
-        self.stack.switch_radio(radio, mode)
-        self._connect_modem_client()
-
-    def _refresh_mode_desc(self):
-        self.mode_desc.set_label(self.cfg["modes"].get(self._mode, {}).get("description", ""))
-
-    def select_mode(self, name):
-        if name == self._mode:
-            return
-        self._mode = name
-        self._refresh_mode_desc()
-        mode = self.cfg["modes"][name]
-        self.cfg["last_mode"] = name
-        cfgmod.save_config(self.cfg)
-        if self.modem_client and self.modem_client.connected:
-            fields = {k: v for k, v in mode.items() if k != "description"}
-            resp = self.modem_client.set_config(**fields)
-            ok = bool(resp and resp.get("ok"))
-            self._log(f"[ui] live mode change to {name}: {'ok' if ok else 'FAILED'}")
-        else:
-            self._log(f"[ui] mode set to {name} (will apply once modem73 is running)")
-
-    def set_frequency(self):
-        raw = self.freq_row.get_text().strip().replace(",", ".")
-        if not raw:
-            return
-        try:
-            value = float(raw)
-        except ValueError:
-            self.alert("Not a frequency", f"'{raw}' isn't a number. Enter MHz, e.g. 7.104")
-            return
-        hz = int(round(value * 1_000_000)) if value < 1000 else int(value)
-        if self.modem_client and self.modem_client.connected:
-            ok = self.modem_client.set_freq_hz(hz)
-            self._log(f"[ui] set frequency to {hz} Hz: {'ok' if ok else 'FAILED'}")
-            self.toast(f"{hz / 1e6:.6f} MHz " + ("set" if ok else "FAILED"))
-            return
-        # Mercury mode (or nothing running): rigctld if it's up, else the serial port
-        rig = self._rig_args()
-        if not rig:
-            self.alert("Radio not reachable", f"Can't reach the {self._radio} -- is it plugged in?")
-            return
-
-        def work():
-            try:
-                r = subprocess.run(["rigctl", *rig, "F", str(hz)], capture_output=True, text=True, timeout=10)
-                ok = r.returncode == 0
-                msg = "ok" if ok else (r.stderr.strip() or r.stdout.strip() or "FAILED")
-            except (OSError, subprocess.TimeoutExpired) as e:
-                ok, msg = False, str(e)
-            self.event_q.put(("log", f"[ui] set frequency to {hz} Hz: {msg}"))
-            self.event_q.put(("toast", f"{hz / 1e6:.6f} MHz " + ("set" if ok else "FAILED -- see Log")))
-            if ok:
-                self._read_rig_freq()
-        threading.Thread(target=work, daemon=True).start()
-
-    def _rig_args(self):
-        name = self._radio
-        r = self.cfg["radios"].get(name, {})
-        st = self.stack
-        if st.rigctld and st.rigctld.is_running and st.rigctld_radio == name:
-            return ["-m", "2", "-r", f"127.0.0.1:{r.get('rigctld_port', 4532)}"]
-        dev = r.get("device") or ""
-        if not dev or not os.path.exists(dev):
-            return None
-        return ["-m", str(r.get("hamlib_model", 2)), "-r", dev, "-s", str(r.get("baud", 38400))]
-
-    def _read_rig_freq(self):
-        """Background thread: read the dial through our rigctld (never fight it for the port)."""
-        rig = self._rig_args()
-        if not rig or rig[1] != "2":
-            return
-        try:
-            r = subprocess.run(["rigctl", *rig, "f"], capture_output=True, text=True, timeout=5)
-            hz = int(r.stdout.split()[0]) if r.returncode == 0 and r.stdout.split() else 0
-        except (OSError, subprocess.TimeoutExpired, ValueError):
-            hz = 0
-        if hz:
-            self.event_q.put(("freq", hz))
-
-    # ---------------------------------------------------------- HF stack
-
-    def start_all(self):
-        """Reticulum on HF: rigctld + modem73, and MeshChatX if it isn't up."""
-        radio, mode = self._radio, self._mode
-        if not self._radio_plugged(radio):
-            return
-
-        def go():
-            self._log(f"[ui] starting Reticulum on HF: radio={radio} mode={mode}")
-            self._hf_busy = "reticulum"
-            self._update_hf_selector()
-            threading.Thread(target=self._start_all_worker, args=(radio, mode), daemon=True).start()
-        if self.stack.mercury_running:
-            self.confirm("Mercury is using the radio",
-                         "Stop Mercury and put Reticulum on HF instead? Anything in the outbox stays queued.",
-                         lambda: (self.stop_mercury(), go()), yes="Switch")
-            return
-        go()
-
-    def _start_all_worker(self, radio, mode):
-        st = self.stack
-        if st.rigctld and st.rigctld.is_running:
-            st.rigctld.stop()
-        ok = st.start_rigctld(radio) and st.start_modem73(radio, mode)
-        if ok and not self._meshchatx_running():
-            ok = st.start_meshchatx()
-        self.event_q.put(("reticulum_result", ok))
-        if not ok:
-            self.event_q.put(("log", "[ui] one or more processes failed to start -- check the log above"))
-        self._connect_modem_client()
-        self.cfg["last_radio"] = radio
-        self.cfg["last_mode"] = mode
-        cfgmod.save_config(self.cfg)
-
-    def stop_all(self):
-        self._modem_connect_stop.set()
-        if self.modem_client:
-            self.modem_client.close()
-            self.modem_client = None
-        self.stack.stop_all()
-        self._log("[ui] stack stopped")
-
-    # ------------------------------------------------------------ MeshChatX
-
-    def open_meshchatx(self):
-        mc = self.cfg["meshchatx"]
-        host = "127.0.0.1" if mc["host"] == "0.0.0.0" else mc["host"]
-        webbrowser.open(f"{mc.get('scheme', 'https')}://{host}:{mc['port']}")
-
-    def announce_meshchatx(self):
-        # deliberately not an in-app RNS announce: MeshChatX owns its identity
-        # and storage; a second process touching them caused the storage-lock
-        # and ratchet-corruption bugs earlier on
-        self.open_meshchatx()
-        self._log("[ui] opened MeshChatX -- announce from its own Settings > Identity page")
-        self.toast("Announce from MeshChatX's Settings › Identity page")
-
-    def _meshchatx_running(self):
-        mc = self.stack.meshchatx
-        if mc and mc.is_running:
-            return True
-        # one this app didn't start (left over from before, or started by hand)
-        return self._meshchatx_answers()
-
-    def _stop_other_meshchatx(self):
-        port = str(self.cfg["meshchatx"]["port"])
-        try:
-            out = subprocess.run(["pgrep", "-f", "meshchatx"], capture_output=True, text=True, timeout=5).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            return
-        for pid in out.split():
-            try:
-                cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
-            except OSError:
-                continue
-            args = [a.decode(errors="replace") for a in cmdline]
-            if any("meshchatx" in a for a in args[:2]) and port in args and int(pid) != os.getpid():
-                self.event_q.put(("log", f"[ui] stopping MeshChatX the app didn't start (pid {pid})"))
-                try:
-                    os.kill(int(pid), 15)
-                except OSError:
-                    pass
-        for _ in range(20):
-            if not self._meshchatx_answers():
-                return
-            time.sleep(0.25)
-
-    def _meshchatx_answers(self):
-        mc = self.cfg["meshchatx"]
-        host = "127.0.0.1" if mc["host"] in ("0.0.0.0", "") else mc["host"]
-        try:
-            with socket.create_connection((host, int(mc["port"])), timeout=0.3):
-                return True
-        except OSError:
-            return False
-
-    def _update_meshchatx_button(self):
-        busy = self._mcx_busy
-        on = self._meshchatx_running()
-        for c in ("start-btn", "stop-btn", "busy-btn"):
-            self.mcx_btn.remove_css_class(c)
-        if busy:
-            self.mcx_btn.add_css_class("busy-btn")
-            self.mcx_label.set_label("Starting…" if busy == "starting" else "Stopping…")
-        else:
-            self.mcx_btn.add_css_class("stop-btn" if on else "start-btn")
-            self.mcx_label.set_label("Stop MeshChatX" if on else "Start MeshChatX")
-        self.mcx_spinner.set_visible(bool(busy))
-        self.mcx_spinner.set_spinning(bool(busy))
-        self.mcx_btn.set_sensitive(not busy)
-
-    def _toggle_meshchatx(self):
-        if self._mcx_busy:
-            return
-        if self._meshchatx_running():
-            self.stop_meshchatx_only()
-        else:
-            self.start_meshchatx_only()
-
-    def start_meshchatx_only(self):
-        self._log("[ui] starting MeshChatX only (rigctld/modem73 not touched)")
-        self._mcx_busy = "starting"
-        self._update_meshchatx_button()
-
-        def work():
-            ok = self.stack.start_meshchatx()
-            # "running" isn't "ready": wait until its web page actually answers
-            deadline = time.time() + 90
-            while ok and time.time() < deadline and not self._quitting:
-                if self._meshchatx_answers():
-                    break
-                if not self._meshchatx_running():
-                    ok = False
-                    break
-                time.sleep(1)
-            else:
-                ok = ok and self._meshchatx_answers()
-            GLib.idle_add(self._meshchatx_started, ok)
-        threading.Thread(target=work, daemon=True).start()
-
-    def _meshchatx_started(self, ok):
-        self._mcx_busy = None
-        self._update_meshchatx_button()
-        if ok:
-            self._log("[ui] MeshChatX is up")
-            self.toast("MeshChatX is up")
-        elif self._meshchatx_running():
-            self._log("[ui] MeshChatX is running but its page isn't answering yet")
-            self.toast("MeshChatX started, page not answering yet -- see Log")
-        else:
-            self._log("[ui] MeshChatX failed to start -- check the log above")
-            self.toast("MeshChatX didn't start -- see Log")
-        return False
-
-    def stop_meshchatx_only(self):
-        self._mcx_busy = "stopping"
-        self._update_meshchatx_button()
-
-        def work():
-            self.stack.stop_meshchatx()
-            if self._meshchatx_answers():
-                self._stop_other_meshchatx()
-            GLib.idle_add(self._meshchatx_stopped)
-        threading.Thread(target=work, daemon=True).start()
-
-    def _meshchatx_stopped(self):
-        self._mcx_busy = None
-        self._update_meshchatx_button()
-        self._log("[ui] MeshChatX stopped (rigctld/modem73 not touched)")
-        self.toast("MeshChatX stopped")
-        return False
-
-    # -------------------------------------------------------------- Anytone
-
-    def connect_anytone(self):
-        self._log("[ui] binding Anytone Bluetooth KISS TNC...")
-        threading.Thread(target=self._anytone_worker, args=(self.anytone.connect,), daemon=True).start()
-
-    def disconnect_anytone(self):
-        self._log("[ui] releasing Anytone Bluetooth KISS TNC...")
-        threading.Thread(target=self._anytone_worker, args=(self.anytone.disconnect,), daemon=True).start()
-
-    def reconnect_anytone(self):
-        self._log("[ui] reconnecting Anytone Bluetooth KISS TNC (release + rebind)...")
-        threading.Thread(target=self._anytone_worker, args=(self.anytone.reconnect,), daemon=True).start()
-
-    def _anytone_worker(self, action):
-        ok, msg = action()
-        self.event_q.put(("anytone_result", (ok, msg)))
-
-    def _refresh_anytone_light(self):
-        bound = self.anytone.is_bound()
-        self.anytone_light.set_color("green" if bound else "gray")
-        self.anytone_status_label.set_label("bound" if bound else "not bound")
-
-    # ------------------------------------------------------ modem73 control
-
-    def _connect_modem_client(self):
-        self._modem_connect_stop.clear()
-        threading.Thread(target=self._modem_connect_worker, daemon=True).start()
-
-    def _modem_connect_worker(self):
-        m73 = self.cfg["modem73"]
-        client = ModemControlClient(
-            m73["control_host"], m73["control_port"],
-            on_event=lambda frame: self.event_q.put(("rx_frame", frame)),
-            on_disconnect=lambda: self.event_q.put(("disconnect", None)),
-        )
-        for _ in range(30):
-            if self._modem_connect_stop.is_set():
-                return
-            if client.connect():
-                self.modem_client = client
-                self.event_q.put(("connected", None))
-                return
-            time.sleep(1.0)
-        self.event_q.put(("connect_failed", None))
-
-    def _start_rnsd_worker(self):
-        ok = self.stack.start_rnsd()
-        self.event_q.put(("log", "[ui] rnsd started" if ok else "[ui] rnsd FAILED to start -- check the log above"))
-
     # ------------------------------------------------------------ polling
+
+    # ------------------------------------------------------------ Mercury's live status (WebSocket)
+
+    MERC_LIVE_S = 0.45
+    DIAL_HOLD_S = 8.0           # after you set the dial, Mercury's (cached) reading doesn't move it back
+
+    # ---------------------------------------------------------------- the MP in the field (mp_field)
+
+    def hold_mail_swr(self, radio, band, text):
+        """A transmission read bad SWR: hold automatic mail (the MP turns its power down, and calling
+        home on that match helps nobody) until a tune, another antenna, or Resume."""
+        if (self.cfg["radios"].get(radio) or {}).get("swr_hold", True) is False:
+            return
+        if getattr(self, "_swr_hold", None) and not self.stack.mail_paused:
+            self._swr_hold = None           # mail is going again some other way (HF restarted): hold anew
+        if getattr(self, "_swr_hold", None) or self.stack.mail_paused or not self.stack.connector_running:
+            return
+        st = getattr(self, "_merc_st", None) or {}
+        if st.get("sync"):
+            # connected: let the link finish (the MP has turned its power down, but the link is up)
+            self._swr_hold_pending = (radio, band, text)
+            return
+        # still calling (Dec 27: SWR 9.9 on the Packtenna, the CALLs went unanswered for 1.5 min):
+        # stopping the connector ends the call
+        self._swr_hold_pending = None
+        ok, _m = self.stack.pause_mail()
+        if not ok:
+            return
+        self._swr_hold = (radio, band)
+        if hasattr(self, "_set_mail_link"):
+            self._set_mail_link("paused", "MAIL HELD (HIGH SWR)")
+        self._log(f"[tx500] {radio}: mail held -- SWR {text} on {band} m while transmitting")
+        self.toast_action(f"Mail held: SWR {text} on {band} m. TUNE, or another antenna, sends it again.",
+                          "Resume", lambda: self._swr_release("by hand"), timeout=15)
+
+    def _swr_release(self, why):
+        held, self._swr_hold = getattr(self, "_swr_hold", None), None
+        self._swr_hold_pending = None
+        if not held or not self.stack.mail_paused:
+            return
+        self._log(f"[tx500] {held[0]}: mail resumed ({why})")
+        if hasattr(self, "_resume_mail_now"):
+            self._resume_mail_now(f" ({why})")
+        else:
+            self.stack.resume_mail()
+
+    def tuned(self, radio, band):
+        pend = getattr(self, "_swr_hold_pending", None)
+        if pend and pend[1] == band:
+            self._swr_hold_pending = None
+        held = getattr(self, "_swr_hold", None)
+        if held and held[1] == band:
+            self._swr_release(f"tuned {band} m")
+
+    def antenna_changed(self, radio, name):
+        self._swr_hold_pending = None
+        if getattr(self, "_swr_hold", None):
+            self._swr_release(f"antenna {name}")
+        rd = getattr(self, "rig_display", None)
+        hz = getattr(getattr(rd, "dial", None), "hz", None)
+        import tx500
+        band = tx500.band_of(hz) if hz else None
+        if band and self.stack.mercury_running:
+            self.offer_tune(radio, band)     # Dec 27: the Packtenna went on and sent untuned
+
+    def offer_tune(self, radio, band):
+        """The dial moved to another band with HF on: offer TUNE if this band (and antenna) needs one."""
+        import mp_field
+        rc = self.cfg["radios"].get(radio) or {}
+        why = mp_field.tune_reason(rc, band)
+        if not why:
+            return
+        rp = getattr(self, "radio_panel", None)
+        self.toast_action(f"{band} m: {why}. Tune before transmitting?", "TUNE",
+                          (lambda: rp.tune_atu()) if rp is not None and rp.radio == radio else
+                          (lambda: self.toast("Open the radio's side panel to TUNE")), timeout=12)
+
+    def _tx_swr_tick(self):
+        """SWR while Mercury transmits on a TX-500MP (tx_swr.py)."""
+        try:
+            if not hasattr(self, "tx_swr"):
+                import cal_gtk
+                import tx_swr
+                self.tx_swr = tx_swr.Watcher(self)
+                self.tx_swr.on_new = lambda radio, band, dots, raw: cal_gtk.offer(self, radio, band, dots, raw)
+                self.tx_swr.on_bad = self.hold_mail_swr
+                self.tx_swr.on_band = self.offer_tune
+            if not self.stack.mercury_running:
+                # Dec 27: HF stopped and started again with the old hold remembered -- the next 9.9
+                # wasn't held. An HF stop ends a hold.
+                self._swr_hold = self._swr_hold_pending = None
+            rd = getattr(self, "rig_display", None)
+            keyed = bool(rd and self.stack.mercury_running and rd.transmitting())
+            pend = getattr(self, "_swr_hold_pending", None)
+            if pend and not keyed and not (getattr(self, "_merc_st", None) or {}).get("sync"):
+                self.hold_mail_swr(*pend)
+            self.tx_swr.tick(keyed, hz=getattr(getattr(rd, "dial", None), "hz", None))
+        except Exception as e:          # noqa: BLE001 -- a meter reading must never stop the poll
+            if not getattr(self, "_tx_swr_err", None):
+                self._tx_swr_err = str(e)
+                self._log(f"[tx500] SWR while transmitting: {e}")
+
+    def _merc_live(self):
+        """Keep the status client going while Mercury runs, and apply what it says (~2 a second)."""
+        now = time.monotonic()
+        if now - getattr(self, "_merc_live_at", 0.0) < self.MERC_LIVE_S:
+            return
+        self._merc_live_at = now
+        cli = getattr(self, "merc_status", None)
+        self._tx_swr_tick()
+        if not self.stack.mercury_running:
+            if cli is not None:
+                cli.stop()
+                self.merc_status = None
+                self._merc_st = None
+                self._merc_last = {}
+                if isinstance(getattr(self, "_signal", None), dict):
+                    self._signal.pop("live", None)
+                if hasattr(self, "rig_display"):
+                    self.rig_display.live()
+                if hasattr(self, "tx_audio"):
+                    self.tx_audio.on_status(None, "", None)
+            return
+        if cli is None:
+            proc = self.stack.mercury
+            port = mercury_status.ui_port(getattr(proc, "cmd", None), mercury_crypto.target_ini(self.cfg))
+            cli = self.merc_status = mercury_status.StatusClient(port)
+            cli.start()
+            self._merc_prog = mercury_status.Progress()
+            self._merc_last = {}
+        st = cli.latest()
+        self._merc_st = st
+        if st is not None:
+            self._apply_merc_status(st)
+
+    def _apply_merc_status(self, st):
+        lk = mercury_status.link(st)
+        sig = self._signal
+        if lk["we"] is not None:
+            sig["snr"] = lk["we"]
+        if lk["bps"] is not None:
+            sig["bps"] = lk["bps"]
+        prog = self._merc_prog.update(st)
+        foff = mercury_status.foff(st) if mercury_status.in_session(st) else None
+        sig.update({"live": True, "peer": st.get("dest_callsign") or getattr(self, "_link_peer", None),
+                    "they": lk["they"], "they_edge": lk["they_edge"], "they_mode": lk["they_mode"],
+                    "tx_mode": lk["tx_mode"], "rx_mode": lk["rx_mode"], "progress": prog, "foff": foff,
+                    "one_way": mercury_status.one_way(lk)})
+        # Signal history: how they heard us, their best mode for us, their dial error -- once per change
+        last = self._merc_last
+        for kind, value in (("peer_snr", lk["they"]), ("peer_mode", lk["they_mode"] or None), ("foff", foff)):
+            if value is not None and last.get(kind) != value:
+                last[kind] = value
+                self.signal_log.on_activity(kind, value)
+        # the dial: Mercury's own reading (cached; it doesn't read during a session) -- unless you just set it
+        hz, _age = mercury_status.freq(st)
+        if hz and hz != last.get("hz"):
+            last["hz"] = hz
+            fresh = time.monotonic() - getattr(self, "_dial_at", 0.0) < self.DIAL_HOLD_S
+            if not fresh or hz == getattr(self, "_dial_hz", None):
+                self.freq_readout.set_hz(hz)
+                if hasattr(self, "rig_display") and not self.rig_display.dial.tuning():
+                    self.rig_display.set_hz(hz)
+                self.signal_log.set_freq(hz)
+        if hasattr(self, "tx_audio"):
+            ok, err = mercury_status.audio(st)
+            self.tx_audio.on_status(ok, err, mercury_status.tx_peak(st))
+        if hasattr(self, "rig_display"):
+            self.rig_display.live()
+        key = (lk["we"], lk["they"], lk["bps"], mercury_status.progress_text(prog))
+        if key != last.get("strip"):
+            last["strip"] = key
+            self._update_status_line()
+
+    # -- rig control through a sleep or a USB reset (rig_recover)
+
+    def _rig_watch(self):
+        """About once a second: the radio's port gone while rig control has it -> stop it all cleanly;
+        back for a few seconds -> start again what was running."""
+        now = time.monotonic()
+        if now - self._rig_watch_at < 1.0:
+            return
+        self._rig_watch_at = now
+        st, rec = self.stack, self._recover
+        if rec.lost:
+            if self._hf_state() != "off":               # you started something yourself meanwhile
+                rec.clear()
+                return
+            back = rec.tick(rig_recover.port_present(self.cfg["radios"].get(rec.lost["radio"])))
+            if back:
+                self._rig_restore(back)
+            return
+        r = st.rigctld_radio
+        if r and st.rigctld and st.rigctld.is_running and \
+                not rig_recover.port_present(self.cfg["radios"].get(r)):
+            self._rig_lost(r, f"the {r}'s USB port went away")
+
+    def _rig_lost(self, radio, why, wake=False, done=None):
+        hf = self._hf_state()
+        rd_ = getattr(self, "rig_display", None)
+        reader = bool(rd_ and rd_._reader)
+        self._recover.note(radio, hf, reader, why, wake=wake)
+        what = {"mercury": "HF (Mercury)", "reticulum": "Reticulum on HF",
+                "apps": "rig control for other apps"}.get(hf, "rig control")
+        self._log(f"[radio] {why}: unkeying and stopping {what} on the {radio} -- "
+                  "it starts again once the radio's port is back")
+        if rd_:
+            rd_._reader = False
+        st = self.stack
+
+        def work():
+            if st.rigctld:
+                st.rigctld.stop()                       # unkeys, then ends it even if Hamlib hangs on the dead port
+            GLib.idle_add(after)
+
+        def after():
+            if hf != "off":
+                self.hf_off()
+            if not wake:
+                self.toast(f"The {radio}'s USB went away -- {what} stopped. It comes back when the radio does.")
+            if done:
+                done()
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    def _rig_restore(self, lost):
+        radio, hf = lost["radio"], lost["hf"]
+        if radio != self._radio:
+            self._log(f"[radio] the {radio}'s port is back (another radio is picked now: nothing restarted)")
+            return
+        if hf in ("mercury", "reticulum"):
+            self._log(f"[radio] the {radio}'s port is back -- starting "
+                      f"{'HF (Mercury)' if hf == 'mercury' else 'Reticulum on HF'} again")
+            self.toast(f"The {radio} is back -- starting HF again")
+            self._hf_clicked(hf)                        # the usual way: EMCON and the rest still apply
+        elif hf == "apps":
+            self._log(f"[radio] the {radio}'s port is back -- lend it to other apps again from OTHER APPS")
+            self.toast(f"The {radio} is back -- lend it to WS/JS8Call again from OTHER APPS")
+        else:
+            self._log(f"[radio] the {radio}'s port is back")
+
+    def _before_sleep(self, done):
+        st = self.stack
+        r = st.rigctld_radio
+        if r and st.rigctld and st.rigctld.is_running:
+            self._rig_lost(r, "the computer is going to sleep", wake=True, done=done)
+        else:
+            done()
+
+    def _after_wake(self):
+        if self._recover.lost:
+            self._recover.woke()
+            self._log(f"[radio] awake -- waiting for the {self._recover.lost['radio']}'s port to settle")
 
     def _poll_events(self):
         if self._quitting:
             return False
+        try:
+            self._rig_watch()
+        except Exception as e:          # noqa: BLE001 -- never stop the event loop over it
+            if not getattr(self, "_rig_watch_err", None):
+                self._rig_watch_err = str(e)
+                self._log(f"[radio] port watch: {e}")
+        try:
+            import net_app
+            net_app.tick(self)
+        except Exception as e:          # noqa: BLE001 -- the Net is a bonus; never stop the event loop over it
+            if not getattr(self, "_net_err", None):
+                self._net_err = str(e)
+                self._log(f"[net] {e}")
+        try:
+            self._merc_live()
+        except Exception as e:          # noqa: BLE001 -- the status is a bonus; never stop the event loop over it
+            if not getattr(self, "_merc_live_err", None):
+                self._merc_live_err = str(e)
+                self._log(f"[mercury] live status: {e}")
         lines = []
         try:
             while True:
@@ -1760,9 +1361,9 @@ class OffGridWindow:
                     self._log("[ui] could not connect to modem73 control port after 30s")
                 elif kind == "anytone_result":
                     ok, msg = data
-                    self._log(f"[ui] anytone: {msg}" if ok else f"[ui] anytone FAILED: {msg}")
+                    self._log(f"[ui] TNC: {msg}" if ok else f"[ui] TNC FAILED: {msg}")
                     if not ok:
-                        self.toast(f"Anytone: {msg}")
+                        self.toast(f"{self.anytone.name}: {msg}")
                     self._refresh_anytone_light()
                 elif kind == "network_status":
                     self._handle_network_status(data)
@@ -1773,14 +1374,23 @@ class OffGridWindow:
                         self.toast("Reticulum is on HF")
                     else:
                         self.alert("Reticulum didn't fully start on HF", "See the Log tab for which part failed.")
+                elif kind == "call":
+                    data()
                 elif kind == "mercury_result":
                     ok, msg = data
                     self._log(f"[ui] {msg}" if ok else f"[ui] Mercury FAILED: {msg}")
                     self._hf_busy = None
-                    if ok:
+                    for_pat, self._mercury_for_pat = getattr(self, "_mercury_for_pat", False), False
+                    if ok and for_pat:
+                        if self.stack.pat_running:
+                            self._pat_maybe_restart()       # add the HF listener if wanted
+                            self._pat_link_label()
+                        else:
+                            self._start_pat_now()
+                    elif ok:
                         self._set_mail_link("idle", "IDLE -- listening")
                     else:
-                        self.stack.stop_mercury()
+                        self.stack.stop_mercury(keep_pat=self.stack.pat_running)
                         self._set_mail_link("failed", "FAILED -- see log")
                         self.alert("Mercury didn't start", msg)
                     self._update_mercury_button()
@@ -1788,13 +1398,16 @@ class OffGridWindow:
                 elif kind == "mail_ready":
                     self._mail_ready(*data)
                 elif kind == "freq":
-                    self.freq_readout.set_label(f"{data / 1_000_000:.6f} MHz")
+                    self.freq_readout.set_hz(data)
+                    if hasattr(self, "rig_display"):
+                        self.rig_display.set_hz(data)
+                    self.signal_log.set_freq(data)
                 elif kind == "status":
                     self._apply_status(data)
                 elif kind == "toast":
                     self.toast(data)
                 elif kind == "show_log":
-                    self.view.set_visible_child_name("log")
+                    self.show_log()
         except queue.Empty:
             pass
 
@@ -1807,15 +1420,349 @@ class OffGridWindow:
             lines.extend(new)
             if proc is self.stack.connector or proc is self.stack.mercury:
                 for line in new:
+                    hang = hf_mail.hangup_from_line(line)
+                    if hang == "start":
+                        self._hangup_since = time.time()
+                    elif hang == "end" and getattr(self, "_hangup_since", None):
+                        self._hangup_since = None
+                        GLib.idle_add(lambda: (self._enc_need_check(), False)[1])   # a restart it put off
                     state = hf_mail.link_state_from_line(line)
                     if state:
                         self._set_mail_link(*state)
+                        if self.signal_log.on_state(*state):
+                            self.systems.refresh_signal()
                     act = hf_mail.activity_from_line(line)
                     if act:
                         self._apply_activity(act)
+                        self.signal_log.on_activity(*act)
+                    if proc is self.stack.mercury and hasattr(self, "tx_audio"):
+                        self.tx_audio.on_line(line)
+                    enc = mercury_crypto.from_line(line)
+                    if enc:
+                        self._crypto_line(enc, lines)
+                    ev = mercury_crypto.event_from_line(line)
+                    if ev:
+                        self._crypto_event(ev, lines)
+                    clash = mercury_check.version_clash(line)
+                    if clash and time.time() - getattr(self, "_clash_at", 0) > 1800:
+                        self._clash_at = time.time()
+                        lines.append(f"[ui] Mercury version: {clash}")
+                        t = Adw.Toast(title=clash, timeout=15)
+                        self.toasts.add_toast(t)
+            if proc is self.stack.rnsd and new:
+                self._rns_rfcomm_check(new)
             proc._last_logged_len = total
         self._log_lines(lines)
         return True
+
+    def _crypto_line(self, which, lines):
+        """Mercury's encryption lines. An encrypted link with encryption OFF here
+        can only mean mercury.ini was changed behind OffGrid's back: stop HF."""
+        import mercury_crypto
+        if which in ("ready", "disabled"):
+            if getattr(self, "_crypto_station", None) != which:
+                self._crypto_station = which
+                lines.append(f"[mercury] encryption {'ready' if which == 'ready' else 'disabled'}")
+            return
+        if which == "enc" and not mercury_crypto.armed(self.cfg):
+            if not self.stack.mercury_running:
+                return
+            msg = ("Mercury made an encrypted link, but encryption is OFF here (mercury.ini was changed "
+                   "outside OffGrid). HF is stopped. Turn it on in Radio settings > Encryption if you meant it.")
+            lines.append(f"[ui] {msg}")
+            try:
+                self.stop_mercury()
+            except Exception as e:                    # stopping is best effort; the message still shows
+                lines.append(f"[ui] stopping Mercury: {e}")
+            self.alert("Encrypted link", msg)
+            return
+        self._set_link_crypto(which)
+        peer = getattr(self, "_link_peer", None) or "the other station"
+        lines.append(f"[mercury] link with {peer}: {'ENCRYPTED' if which == 'enc' else 'in the clear'}")
+        self._enc_hold_link(which, getattr(self, "_link_peer", None), lines)
+        if hasattr(self, "signal_log"):
+            try:
+                self.signal_log.on_activity("crypto", which)
+            except Exception:
+                pass
+        if hasattr(self, "rig_display"):
+            self.rig_display._enc_tag()
+
+    def _enc_hold_link(self, which, peer, lines):
+        """Messages held for an encrypted link (enc_hold): an ENCRYPTED link with their station sends them
+        now; a link in the clear leaves them held, and says so (Dec 20)."""
+        import enc_hold
+        mc = self.cfg["mercury"]
+        if not peer:
+            return
+        try:
+            if which == "enc":
+                self._enc_link_peer = peer           # what it held for this station came over it (Dec 21)
+                moved = enc_hold.release(mc, peer) + self._standin_release(peer, lines)
+                if moved:
+                    self._enc_released = set(getattr(self, "_enc_released", set())) | set(moved)
+                    self._enc_released_peer = peer
+                    lines.append(f"[crypto] link with {peer} is ENCRYPTED: sending {len(moved)} held "
+                                 f"message{'s' if len(moved) != 1 else ''} on it")
+            else:
+                waiting = [p for k, ps in enc_hold.held(mc).items() if enc_hold.same_station(k, peer) for p in ps]
+                if waiting:
+                    msg = (f"Link with {peer} is IN THE CLEAR: {len(waiting)} encrypted-only "
+                           f"message{'s stay' if len(waiting) != 1 else ' stays'} held")
+                    lines.append(f"[crypto] {msg} (its encryption is off, or a key is missing)")
+                    self.toast(msg)
+                    # tell it (once a link): only the count, in plain text, so its operator can fix what's missing
+                    if (mercury_crypto.settings(self.cfg)["mode"] == "optional"
+                            and getattr(self, "_enc_flagged", None) != peer):
+                        self._enc_flagged = peer
+                        enc_hold.send_flag(mc, peer, len(waiting))
+                        lines.append(f"[crypto] told {peer} that {len(waiting)} wait for an encrypted link "
+                                     "(the count only)")
+        except OSError as e:
+            lines.append(f"[crypto] held messages: {e}")
+
+    def _standin_release(self, peer, lines):
+        """The station standing in for home called (as itself) on an encrypted link: home's locked mail goes on
+        this link (Dec 21). -> [names moved]."""
+        import enc_hold
+        home = self._standin_link_home(peer)
+        if not home:
+            return []
+        try:
+            extra = enc_hold.release_to_standin(self.cfg["mercury"], home, peer)
+        except OSError as e:
+            lines.append(f"[crypto] held for {home}: {e}")
+            return []
+        if extra:
+            self._enc_released_from = dict(getattr(self, "_enc_released_from", None) or {}, **extra)
+            self._enc_released = set(getattr(self, "_enc_released", set())) | set(extra)
+            self._enc_released_peer = peer
+            lines.append(f"[crypto] {peer} stands in for {home}: {len(extra)} held for {home} go on this "
+                         "encrypted link")
+        return list(extra)
+
+    def _standin_link_home(self, peer):
+        """This encrypted link's station is the one standing in for home -- it said so (a signed notice, or it
+        answered home's callsign with its own key), it's allowed to, and the link's key is its own. -> home's
+        callsign, or None."""
+        import standin
+        mc = self.cfg["mercury"]
+        peer = (peer or "").upper()
+        home = standin.home_call(mc)
+        if not peer or peer == home or standin.acting(mc) or not standin.may_stand_in(mc, peer):
+            return None
+        who = None
+        try:
+            st = self.home_state() if hasattr(self, "home_state") else None
+            if st and st.get("state") == "standin":
+                who = (st.get("who") or "").upper()
+        except Exception:                          # noqa: BLE001
+            who = None
+        ans = getattr(self, "_home_answered", None)
+        if who != peer and not (ans and ans[0] == peer):
+            return None
+        fp = getattr(self, "_link_fp", None)
+        if not fp or (mercury_crypto.key_owner(fp) or "").upper() != peer:
+            return None
+        return home
+
+    def _enc_hold_link_end(self):
+        """The link ended: released messages still in the outbox go back to held -- never left waiting for a
+        link that might be in the clear. The rest went out on the encrypted link."""
+        import enc_hold
+        if getattr(self, "_enc_flagged", None):
+            try:
+                if enc_hold.drop_flags(self.cfg["mercury"]):
+                    self._log(f"[crypto] the note to {self._enc_flagged} didn't go out before the link ended -- dropped")
+            except OSError:
+                pass
+        self._enc_flagged = None                 # each link may flag once
+        done, self._enc_link_peer = getattr(self, "_enc_link_peer", None), None
+        if done and hasattr(self, "_enc_pull_done"):
+            self._enc_pull_done(done)
+        rel = set(getattr(self, "_enc_released", set()))
+        if not rel:
+            return
+        import enc_hold
+        self._enc_released = set()
+        try:
+            back = enc_hold.take_back(self.cfg["mercury"], rel, getattr(self, "_enc_released_from", None))
+            self._enc_released_from = {}
+        except OSError as e:
+            self._log(f"[crypto] held messages: {e}")
+            return
+        sent = len(rel) - len(back)
+        peer = getattr(self, "_enc_released_peer", None) or "the station"
+        if sent:
+            self._log(f"[crypto] {sent} encrypted-only message{'s' if sent != 1 else ''} went to {peer} encrypted")
+        if back:
+            self._log(f"[crypto] {len(back)} encrypted-only message{'s' if len(back) != 1 else ''} didn't go out "
+                      f"before the link with {peer} ended -- held again for the next encrypted link")
+
+    def _crypto_event(self, ev, lines):
+        """Mercury's own words about encryption: the key a link used, and why a
+        station was refused or a handshake failed (ENCRYPTED ONLY, wrong keys)."""
+        kind, groups = ev
+        if kind == "call_in":
+            self._call_in_on = groups[1].upper()
+            return
+        if kind == "hs_start":
+            self._hs = {"peer": groups[0].upper(), "ok": False, "failed": False}
+            return
+        if kind == "hung_up" or kind == "badkey":
+            hs = getattr(self, "_hs", None)
+            if hs and not hs["ok"]:
+                hs["failed"] = True              # decided at link end (_home_key_link_end)
+            if kind == "hung_up":
+                return
+        if kind == "fp":
+            self._link_fp = groups[0]
+            hs = getattr(self, "_hs", None)
+            if hs:
+                hs["ok"] = True
+                self._home_key_answered(hs["peer"], groups[0], lines)
+            if getattr(self, "_link_crypto", None) == "enc":     # the connector said ENCRYPTED first
+                self._standin_release(getattr(self, "_link_peer", None), lines)
+            who = mercury_crypto.key_owner(groups[0])
+            lines.append(f"[mercury] encrypted with key {mercury_crypto.fingerprint_text(groups[0])}"
+                         + (f" ({who})" if who else ""))
+            if hasattr(self, "rig_display"):
+                self.rig_display._enc_tag()
+            return
+        if kind == "badkey":
+            hs = getattr(self, "_hs", None)
+            if hs and self._home_key_applies(hs["peer"]):
+                return                           # home's callsign: _home_key_link_end tries the next key
+            import standin
+            home = standin.home_call(self.cfg["mercury"])
+            if standin.acting(self.cfg["mercury"]) and getattr(self, "_call_in_on", None) == home:
+                # Dec 22: -2 called AG7JC with home's key while -4 stood in -- expected, not a key to compare
+                lines.append(f"[mercury] {hs['peer'] if hs else 'A station'} called {home} with home's key, "
+                             f"which this station doesn't hold: expected while answering as {home}. Its next "
+                             f"call tries this station's key.")
+                return
+
+        text = mercury_crypto.event_text(kind, groups)
+        if text:
+            lines.append(f"[mercury] {text}")
+            self.toast(text)
+
+    # -- who answers as home on an encrypted link (home_key.py, Dec 21) --------
+
+    def _home_key_applies(self, peer):
+        import home_key
+        import standin
+        mc = self.cfg["mercury"]
+        return bool(peer) and peer.upper() == standin.home_call(mc) and home_key.applies(mc, self.cfg)
+
+    def _home_key_answered(self, peer, fp, lines):
+        """An encrypted link with home's callsign: say who really answered."""
+        if not self._home_key_applies(peer):
+            return
+        import home_key
+        import standin
+        mc = self.cfg["mercury"]
+        home = standin.home_call(mc)
+        try:
+            who = home_key.answered_by(mc, fp)
+        except OSError:
+            return
+        before = getattr(self, "_home_answered", None)
+        if who:
+            try:
+                home_key.answered(mc, who)       # the search is over; a stand-in goes first next time
+            except OSError:
+                pass
+        if who and who != home:
+            self._home_answered = (who, time.time())
+            if not before or before[0] != who:
+                lines.append(f"[home] {who} is answering as {home} (its own key) -- home looks to be off the air")
+                self.toast(f"{who} is answering as {home}")
+        elif who == home:
+            self._home_answered = None
+            if before:
+                lines.append(f"[home] {home} itself answered again (home's key)")
+
+    def _home_key_prefer(self):
+        """Stand-ins to try first: one with a signed claim, then the stations that passed
+        mail on to this one lately, newest first (a stand-in relays as home does)."""
+        import standin
+        out = []
+        try:
+            st = self.home_state() if hasattr(self, "home_state") else None
+        except Exception:                        # noqa: BLE001 -- a hint only
+            st = None
+        if st and st.get("who") and st.get("state") in ("standin", "lapsed"):
+            out.append(st["who"])
+        now = time.time()
+        seen = {}
+        import home_key
+        try:
+            home_at = home_key.home_answered_at()    # relays from before home answered on its own key don't count
+        except OSError:
+            home_at = 0
+        msgs = getattr(self, "_inbox_msgs", None)
+        for m in msgs if isinstance(msgs, list) else []:
+            rb = (m.get("relayed_by") or "").upper() if isinstance(m, dict) else ""
+            if not rb or m.get("direction") == "out":
+                continue
+            t = standin._ts(m.get("time"))
+            if now - t <= standin.LEASE_S and t > home_at:
+                seen[rb] = max(seen.get(rb, 0), t)
+        out += [c for c, _t in sorted(seen.items(), key=lambda x: -x[1]) if c not in out]
+        return out
+
+    def _home_key_link_end(self):
+        """A link with home's callsign ended without its handshake finishing: the far
+        end may be a stand-in (or home again), so the next call tries the next key."""
+        hs, self._hs = getattr(self, "_hs", None), None
+        if not hs or hs["ok"] or not hs["failed"] or not self._home_key_applies(hs["peer"]):
+            return
+        import home_key
+        import standin
+        mc = self.cfg["mercury"]
+        home = standin.home_call(mc)
+        try:
+            nxt = home_key.try_next(mc, prefer=self._home_key_prefer())
+        except OSError as e:
+            self._log(f"[crypto] {home}'s key: {e}")
+            return
+        if not nxt:
+            self._log(f"[crypto] {home} didn't take the key held here, and no other station may stand in "
+                      f"for it -- compare fingerprints with {home}")
+            return
+        whose = "home's own key" if nxt == home else f"{nxt}'s key, in case it is standing in"
+        self._log(f"[crypto] {home} didn't take the key tried -- the next call to {home} uses {whose}")
+        self._retry_key = "home's" if nxt == home else f"{nxt}'s"     # the panel: TRYING HOME'S KEY
+
+    def _rns_rfcomm_check(self, lines):
+        """Reticulum still opening /dev/rfcommN (from before Bluetooth TNCs connected
+        directly) floods the log every few seconds: offer the fix once."""
+        if getattr(self, "_rns_fix_offered", False):
+            return
+        if not any("could not open port /dev/rfcomm" in l for l in lines):
+            return
+        import tnc
+        if not (tnc.DIRECT and tnc.reticulum_rfcomm_ports()):
+            return
+        self._rns_fix_offered = True
+        ports = ", ".join(sorted(set(tnc.reticulum_rfcomm_ports())))
+
+        def fix():
+            try:
+                n = tnc.fix_reticulum_ports()
+            except OSError as e:
+                self.alert("Not changed", str(e))
+                return
+            self._log(f"[tnc] Reticulum config: {n} KISS port(s) now {tnc.LINK} (was {ports})")
+            if self.stack.rnsd and self.stack.rnsd.is_running:
+                done = self.stack.restart_rnsd()
+                self._log(f"[tnc] Reticulum restarted ({', '.join(done)})")
+            self.toast("Reticulum now follows the TNC in use")
+        self.confirm("Reticulum is looking for an old Bluetooth port",
+                     f"Its config still names {ports}, which doesn't exist now that Bluetooth TNCs connect "
+                     f"directly, so it retries every few seconds. Point it at the TNC in use ({tnc.LINK})? "
+                     "The old config is kept as config.before-offgrid.", fix, yes="Fix and restart Reticulum")
 
     def _handle_rx_frame(self, frame):
         ts = datetime.now().strftime("%H:%M:%S")
@@ -1832,18 +1779,42 @@ class OffGridWindow:
     def _poll_status(self):
         if self._quitting:
             return False
+        if self.stack.orphaned_riders() and not getattr(self, "_riders_stopping", False):
+            # rnsd OffGrid started went away by itself or was killed: don't leave MeshChatX running alone
+            self._riders_stopping = True
+
+            def _riders():
+                try:
+                    for line in self.stack.stop_riders(why="rnsd exited"):
+                        self.event_q.put(("log", line))
+                finally:
+                    self._riders_stopping = False
+            threading.Thread(target=_riders, daemon=True).start()
+        if cfgmod.changed_on_disk() and cfgmod.reload_into(self.cfg):
+            # edited by hand while the app runs: use it, never write the old copy back over it
+            self._log("[ui] config.json changed on disk -- reloaded")
+            self.toast("config.json reloaded -- radio settings apply the next time HF starts")
+        if hasattr(self, "tx_audio") and (self.tx_audio.radio() is not None) != self.tx_audio.button.get_visible():
+            self.tx_audio.check()                      # HF just started or stopped: don't wait for the 10 s check
         if self.modem_client and self.modem_client.connected:
             threading.Thread(target=self._status_worker, daemon=True).start()
         elif self.stack.mercury_running:
             threading.Thread(target=self._read_rig_freq, daemon=True).start()
+        if self._pat_expected and not self.stack.pat_running:
+            # Pat exited on its own (or never really started): bring mail back
+            self._stop_pat_now(" (Pat exited)")
         after = self.cfg["mercury"].get("resume_mail_after") or 0
-        if self.stack.mail_resume_due(after):
+        self._emcon_tick()
+        if emcon.allows(self._emcon, "auto_resume") and self.stack.mail_resume_due(after):
             mins = f"{after // 60} minutes" if after >= 60 else f"{after} seconds"
             self._resume_mail_now(f" (nothing used Mercury for {mins})")
         self.lights["modem73"].set_color("green" if self.stack.modem73_running else "gray")
         if not self._mcx_busy:
             self._update_meshchatx_button()     # also catches Start All / Stop All / a crash
         self.systems.refresh()
+        self._uv_net_tick()                       # a net on the UV-PRO that's over: back to APRS / MESH?
+        if self._lent:
+            self._watch_lent()
         self._refresh_anytone_light()
         try:
             self._refresh_mail()
@@ -1853,10 +1824,16 @@ class OffGridWindow:
         if time.monotonic() - self._battery_checked > 30:
             self._battery_checked = time.monotonic()
             self._refresh_battery()
+        self._update_status_line()
+        if time.monotonic() - getattr(self, "_plan_checked", 0) > 30:
+            self._plan_checked = time.monotonic()
+            self._refresh_plan_row()
         return True
 
     def _refresh_battery(self):
-        shown = battery.describe(battery.read())
+        state = battery.read()
+        self._battery_order(state)
+        shown = battery.describe(state)
         self.battery_box.set_visible(shown is not None)
         if shown:
             color, text = shown
@@ -1900,69 +1877,6 @@ class OffGridWindow:
             self.inhibitor.release()
             self._log("[ui] HF modem stopped -- normal suspend allowed again")
 
-    # ------------------------------------------------------ network status
-
-    def refresh_network_status(self):
-        threading.Thread(target=self._network_status_worker, daemon=True).start()
-
-    def _poll_network_once(self):
-        self.refresh_network_status()
-        return False
-
-    def _poll_network_status(self):
-        if self._quitting:
-            return False
-        if self.net_auto_row.get_active():
-            self.refresh_network_status()
-        return True
-
-    def _network_status_worker(self):
-        rnstatus_bin = self.stack._venv_bin("rnstatus")
-        try:
-            result = subprocess.run([rnstatus_bin], capture_output=True, text=True, timeout=8)
-            text = (result.stdout or result.stderr or "(no output)").strip()
-        except FileNotFoundError:
-            text = f"(rnstatus not found at {rnstatus_bin})"
-        except subprocess.TimeoutExpired:
-            text = "(rnstatus timed out after 8s)"
-        except OSError as e:
-            text = f"(rnstatus failed: {e})"
-        self.event_q.put(("network_status", {
-            "text": text,
-            "rnsd_alive": _check_proc_alive("rnsd"),
-            "nomadnet_alive": _check_systemd_user_active("nomadnet.service"),
-        }))
-
-    def _handle_network_status(self, data):
-        def color(v):
-            return "green" if v is True else ("red" if v is False else "gray")
-        self.rnsd_light.set_color(color(data["rnsd_alive"]))
-        self.lights["rnsd"].set_color(color(data["rnsd_alive"]))
-        self.nomadnet_light.set_color(color(data["nomadnet_alive"]))
-        self.net_status_text.get_buffer().set_text(data["text"])
-
-
-def _check_proc_alive(name):
-    """True/False, or None if pgrep isn't there (gray, not a false red).
-    -f because console scripts like rnsd show up as python3."""
-    try:
-        return subprocess.run(["pgrep", "-f", name], capture_output=True, timeout=5).returncode == 0
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        return None
-
-
-def _check_systemd_user_active(unit):
-    """None (gray) if the unit isn't installed here at all -- e.g. the tablet."""
-    try:
-        result = subprocess.run(["systemctl", "--user", "show", "-p", "LoadState", "-p", "ActiveState", unit],
-                                capture_output=True, text=True, timeout=5)
-        props = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
-        if props.get("LoadState") == "not-found":
-            return None
-        return props.get("ActiveState") == "active"
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        return None
-
 
 class OffGridApp(Adw.Application):
     def __init__(self):
@@ -1976,6 +1890,10 @@ class OffGridApp(Adw.Application):
         if self.window:
             self.window.show_window()
             return
+        # the app's own icon (assets/icons/hicolor/*/apps/net.ag7jc.OffGridComms), for the window and About
+        import status_bar_gtk
+        status_bar_gtk._theme()
+        Gtk.Window.set_default_icon_name(APP_ID)
         self.window = OffGridWindow(self)
 
     def hold_for_background(self):
@@ -1990,6 +1908,8 @@ class OffGridApp(Adw.Application):
 
 
 def run():
+    import app_fonts
+    app_fonts.register()          # Share Tech Mono for the Console theme -- before GTK opens the display
     app = OffGridApp()
     return app.run(None)
 

@@ -1,107 +1,141 @@
 # OffGrid Comms
 
-One window for a portable ham station with no internet: HF mail over [Mercury](https://github.com/Rhizomatica/mercury), Reticulum over HF or a mesh, a Bluetooth KISS TNC, and switching the radio between data and voice setups.
+A field-station app for amateur radio, for when there's no internet or cell service. One
+window runs the station: HF mail over [Mercury](https://github.com/Rhizomatica/mercury), APRS
+and Reticulum mesh over a VHF TNC, the radio itself (frequency, mode, DATA and VOICE setups),
+nets and comm plans, a security plan with alert levels, and EMCON, which sets how much the
+station transmits.
 
-![HF mail: a message relayed through home to another portable station](docs/hf-mail.png)
+It runs on Linux (Ubuntu / Debian, GNOME) on a laptop or a touchscreen tablet. Everything is
+open source and runs on your own computers. There is no cloud service and no account.
 
-It runs on a laptop and a touchscreen tablet (GNOME, Wayland) with the same code. On a narrow screen the page switcher moves to the bottom, like a phone app.
+![The HF radio screen: a TX-500 on 20 m, Mercury listening](docs/screenshots/hf.png)
 
 ## What it does
 
-- **HF Mail**: a chat-style inbox over Mercury and mercury-connector. Short reports and replies go to your home station, and through home to your other portable stations. Optional GPS position, quick messages, and a warning before anything queued goes out on the air.
-- **HF switch, OFF | MERCURY | RETICULUM**: only one program has the HF radio at a time. Mercury is HF mail; Reticulum is rigctld + modem73.
-- **Mesh**: start and stop MeshChatX, bind an Anytone AT-D890UV's built-in Bluetooth KISS TNC for Reticulum on VHF/UHF, and watch `rnstatus`.
-- **Systems**: one tap between saved DATA and VOICE setups on the FT-991A or KX3 (through [radio-profile](https://github.com/Saltyhaus/radio-profile)), a sound-card level check for Mercury, the status of every part of the stack, and whether your Mercury connects to home's (1.9.20 and newer all connect to each other; older versions don't).
-- A status strip that's always visible: Mercury, connector, link, TX, new message, modem73, rnsd, plus SNR and speed while linked, and the battery on a laptop or tablet (amber at 20%, red at 10%).
-- While anything HF is running, the machine won't suspend on its own, so a transmission isn't cut off.
+- **HF mail.** Mail to your home station and your other field stations over Mercury,
+  read like a chat. Mail goes to home, through home to another station, straight to a station
+  (Direct), or through another field station when home doesn't answer (Relay). Photos and small
+  files go as attachments, with the airtime shown before anything is sent.
+- **The radio.** A screen like the radio's own: frequency, mode, S-meter, band, filters, RIT and
+  XIT. It works with any radio Hamlib supports, plus detailed control of the Lab599 TX-500 and
+  TX-500MP. One tap switches the radio between its saved DATA and VOICE setups.
+- **HF USE.** Only one program has the HF radio at a time: Mercury (mail), Reticulum, or
+  *Other apps*. *Other apps* lends the radio to WS/WSJT-X, JS8Call and GridTracker through rig
+  control and takes it back when you're done.
+- **VHF.** A Bluetooth or USB KISS TNC, such as a Mobilinkd TNC4, a BTECH UV-PRO or a Kenwood
+  TH-D74/D75, carries APRS chat, positions and an optional receive-only iGate, or the Reticulum
+  mesh. With a UV-PRO, OffGrid reads and tunes the radio too, and edits its channels.
+- **Plan & Nets.** Comm plans with net schedules and reminders, a countdown to the next net,
+  and **Tune to it**. A PACE list (Primary, Alternate, Contingency, Emergency) whose steps open
+  the right conversation or app.
+- **Security plan.** Your group's alert levels (MARSEC, ARES-style, or names of your own):
+  what each level means, where to go, what to bring, and the EMCON that fits. Level changes and
+  check-ins go between stations as signed notices.
+- **EMCON.** Four levels, from Routine to Blackout. The higher the level, the less the station
+  transmits by itself, and at Blackout it transmits nothing. Receiving is never blocked.
+- **The Net.** Mercury's broadcast chat on the frequency. It's readable by anyone running stock
+  Mercury, and nothing in it is sent automatically.
+- **Map.** Stations heard over HF and APRS, and markers you share (a meeting point, a camp).
+  Street maps can be downloaded ahead of time for use offline.
+- **Station tools.** Backup and restore, station kits for setting up a new station, settings
+  you can share between stations, a one-step updater, and installers for the programs it
+  works with.
 
-| Mesh | Systems |
+| VHF: a UV-PRO on APRS | Messages |
 |---|---|
-| ![Mesh page](docs/mesh.png) | ![Systems page](docs/systems.png) |
+| ![VHF screen](docs/screenshots/vhf.png) | ![Messages](docs/screenshots/messages.png) |
 
-<img src="docs/tablet.png" alt="The same app on a tablet in portrait" width="320">
+| Plan & Nets | Systems |
+|---|---|
+| ![Plan & Nets](docs/screenshots/plan.png) | ![Systems setup](docs/screenshots/systems-setup.png) |
+
+## On the air
+
+Everything OffGrid puts on amateur frequencies is plain, readable text: mail, notices, shared
+plans, positions and The Net. Nothing is coded or hidden. Mercury's optional encryption is
+**off by default**. Under 47 CFR 97.113 it's only for testing that puts nothing on the air
+(a dummy load) and for emergencies under §97.403, and OffGrid says so every time you turn it
+on. Other licences may allow more, so check yours. [On the air](docs/manual/09-on-the-air.md)
+covers the rules OffGrid follows.
 
 ## What you need
 
-- Debian or Ubuntu with GNOME. GTK 4 and libadwaita 1.4 or newer for this window; with older ones it falls back to a plain Tk window.
-- For HF mail: **Mercury** (`mercury` on your PATH) and **mercury-connector** (the binary path is `mercury.connector_binary` in the config). Use the **multi-peer** branch of [mercury-connector-fork](https://github.com/Saltyhaus/mercury-connector-fork) at both ends: the app queues each message in a folder per station (`outgoing/<CALL>/`), and stock mercury-connector only reads files at the top of the outbox, so it never sends them. To build it on Ubuntu with the distro's Hamlib, which doesn't ship `hamlib/config.h`:
-  ```
-  sudo apt install libhamlib-dev uthash-dev
-  git clone -b multi-peer https://github.com/Saltyhaus/mercury-connector-fork.git ~/mercury-connector
-  cd ~/mercury-connector && mkdir -p shim/hamlib && : > shim/hamlib/config.h
-  make CFLAGS="-g -Wall -std=gnu11 -pthread -D_FORTIFY_SOURCE=2 -fstack-protector-strong -I./shim"
-  ```
-- For Reticulum over HF: **Hamlib** (`rigctld`) and **modem73**, plus an interface for it in `~/.reticulum/config`.
-- For the mesh: **MeshChatX** in the app's venv (the `meshchatx` command).
-- For the Anytone TNC: BlueZ's `rfcomm` and one sudoers line (below).
+- **A computer** running Ubuntu or Debian with GNOME. It's built for a 1280×800 touchscreen
+  tablet and works the same on a laptop.
+- **An HF radio** with CAT control (Hamlib) and a sound-card interface such as a Digirig, or a
+  radio with a built-in USB codec.
+- **[Mercury](https://github.com/Rhizomatica/mercury)**, the open-source HF modem, and
+  **mercury-connector**, which moves mail between Mercury and folders. OffGrid uses the
+  `multi-peer` branch of [mercury-connector-fork](https://github.com/Saltyhaus/mercury-connector-fork).
+  OffGrid builds and installs both for you.
+- **Optional:** a VHF KISS TNC, a USB GPS, Reticulum and MeshChatX, Pat (Winlink), WS / JS8Call /
+  GridTracker. OffGrid installs these too, from Systems → Status and updates → Programs.
 
-You don't need all of it. Whatever isn't installed just shows as stopped.
+You don't need all of it. Parts you don't use can be switched off in Systems → Features, and
+programs that aren't installed show as stopped.
 
 ## Install
 
 ```
-git clone https://github.com/Saltyhaus/offgrid-comms.git
-cd offgrid-comms
-MERCURY_CALL=N0CALL-2 ./install.sh
+git clone https://github.com/Saltyhaus/offgrid-comms.git ~/offgrid-comms-repo
+cd ~/offgrid-comms-repo
+./install.sh
 ```
 
-`MERCURY_CALL` is this machine's callsign for Mercury, with an SSID (one per portable: -2, -3...). The installer:
+`install.sh` installs the system packages, makes the Python environment the app runs in
+(`~/reticulum-venv`), copies the app to `~/offgrid-comms` and adds it to the app grid. It also
+adds you to the `dialout` group so you can use the radio's serial port. Log out and back in
+once afterwards. It never writes your settings: the first start opens **Set up OffGrid**.
 
-- puts in the GTK packages
-- makes a venv at `~/reticulum-venv` with Reticulum in it (set `VENV=` to use another)
-- writes `~/.config/offgrid-comms/config.json` with your callsign
-- adds the app to the app grid
+Then start **OffGrid Comms** from the app grid, and follow
+[Getting started](docs/manual/01-getting-started.md).
 
-Then edit `~/.config/offgrid-comms/config.json`:
-
-| Setting | What to put |
-|---|---|
-| `radios.<name>.device` | your radio's CAT port; use the `/dev/serial/by-id/...` path, which doesn't move between reboots |
-| `radios.<name>.mercury_audio` | the radio's sound card for Mercury, e.g. `plughw:CARD=CODEC,DEV=0` (menu › **List sound cards**) |
-| `mercury.peers` | the home station your connector calls, e.g. `["N0CALL"]` |
-| `mercury.field_stations` | your other portable stations, so you can message them through home |
-| `anytone.mac` | the radio's Bluetooth address (`bluetoothctl devices`) |
-| `mercury.home_status_url` | optional: your home station's published status (e.g. its website's `hf-contact.json`), so the Systems tab can warn when this Mercury doesn't match home's version |
-
-Start it from the app grid, or the first time from a terminal to see any errors:
+To update later, run this from the same folder:
 
 ```
-./run.sh
+./update.sh            # pull, install, run the tests, show versions
+./update.sh --check    # only say whether an update is waiting
+./update.sh --to v1.0  # go back to a release; a plain ./update.sh brings it up to date again
 ```
 
-### Anytone Bluetooth TNC
+## Manual
 
-`rfcomm bind` needs root. So the app doesn't ask for a password every time, allow just that command (your user, your radio's address, colons escaped):
+The full manual is in [docs/manual](docs/manual/README.md):
 
-```
-sudo visudo -f /etc/sudoers.d/offgrid-anytone
-youruser ALL=(root) NOPASSWD: /usr/bin/rfcomm bind rfcomm0 AA\:BB\:CC\:DD\:EE\:FF 2, /usr/bin/rfcomm release rfcomm0
-```
+1. [Getting started](docs/manual/01-getting-started.md): install, the setup window, callsigns,
+   home and field stations, station kits
+2. [Messages](docs/manual/02-messages.md): HF mail, delivery marks, attachments, Direct and
+   Relay, email and text through home, APRS chat, The Net
+3. [The HF radio](docs/manual/03-hf-radio.md): the radio screen, DATA and VOICE, HF USE,
+   transmit audio, other apps, the TX-500
+4. [VHF, TNCs and the UV-PRO](docs/manual/04-vhf-and-tncs.md): APRS, positions, the iGate,
+   mesh, the UV-PRO
+5. [Plan & Nets](docs/manual/05-plan-and-nets.md): comm plans, nets, PACE, the security plan,
+   notices, EMCON
+6. [Map](docs/manual/06-map.md)
+7. [Systems](docs/manual/07-systems.md): every setting, section by section
+8. [Backups, kits and updates](docs/manual/08-backup-kits-updates.md)
+9. [On the air](docs/manual/09-on-the-air.md): what goes out, and the rules it follows
+10. [Troubleshooting](docs/manual/10-troubleshooting.md)
 
-## HF mail files
+The other files in [docs](docs) are the technical notes behind each feature: file formats,
+what goes on the air byte by byte, and how the parts fit together.
 
-Messages are small text files in `~/hf_spool/` (`outgoing/<CALL>/`, `incoming/`, `sent/`), a few header lines and then the text:
+## Thanks
 
-```
-type: report
-callsign: N0CALL-2
-category: status
-to: N0CALL-3          (optional: relay through home to this station)
-lat: 45.5100          (optional)
-lon: -122.6800
-
-At camp by the lake, all well.
-```
-
-mercury-connector carries them. Whatever runs at home decides what to do with them. Mine puts them on a dashboard and relays `to:` messages on to the other station.
-
-## Good to know
-
-- **The radio is live.** Anything in the outbox goes out as soon as Mercury and the connector are up, so the app asks first when there is.
-- **Pause mail** (HF Mail tab) lends Mercury to HF Contact, Pat or another program. Mercury 1.9.24 and newer serve one program at a time and refuse the rest, and the connector holds it while it runs. Pausing stops only the connector; Mercury and the radio stay up. Press **Resume mail** (or MERCURY) to get mail back. It also comes back on its own once nothing has used Mercury for 10 minutes (`mercury.resume_mail_after` in seconds, 0 = only by hand). While paused, nothing comes in from home.
-- Old window: `OGC_UI=tk ./run.sh`, or `"ui_toolkit": "tk"` in the config.
-- Tests: `python3 -m unittest test_systems_page test_mercury_check test_battery test_pause_mail`
+- [Mercury](https://github.com/Rhizomatica/mercury) by Rhizomatica, the HF modem all of this
+  rides on.
+- [Hamlib](https://hamlib.github.io/) for rig control, [Reticulum](https://reticulum.network/)
+  and MeshChatX for the mesh, and [Pat](https://getpat.io/) for Winlink.
+- The UV-PRO's command protocol as published by the
+  [benlink](https://github.com/khusmann/benlink) project and HTCommander (both Apache-2.0).
+- Lab599 for the TX-500's CAT specification.
+- The Share Tech Mono font (SIL Open Font License, in `assets/fonts`).
 
 ## License
 
-GPL-3.0-or-later. 73 de AG7JC.
+GPL-3.0. See [LICENSE](LICENSE). You may use, study, change and share OffGrid Comms, and
+anything you build from it stays open under the same license.
+
+73, AG7JC

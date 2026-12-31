@@ -10,10 +10,10 @@
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VENV="${VENV:-$HOME/reticulum-venv}"
+VENV="$HOME/reticulum-venv"
 
 echo "== 1/3 packages"
-sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1
+sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-shumate-1.0
 
 echo "== 2/3 venv check"
 if grep -q '^include-system-site-packages = false' "$VENV/pyvenv.cfg"; then
@@ -35,7 +35,7 @@ PY
 echo "== 3/3 launcher"
 chmod +x "$APP_DIR/run.sh" "$APP_DIR/main.py"
 mkdir -p "$HOME/.local/share/applications"
-sed "s|@APP_DIR@|$APP_DIR|g" "$APP_DIR/offgrid-comms.desktop" \
+sed "s|@APP@|$APP_DIR|g" "$APP_DIR/offgrid-comms.desktop" \
     > "$HOME/.local/share/applications/offgrid-comms.desktop"
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 echo "   launcher updated"

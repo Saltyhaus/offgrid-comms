@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 radio-profile -- save and switch whole-radio setups (data <-> voice) on the
-FT-991A or the KX3 over CAT, through the rigctld that's already running.
+FT-991A, the KX3 or the TX-500 over CAT, through the rigctld that's already running.
 (Examples use ft991a; kx3 works the same.)
 
     radio-profile ft991a ping                 check CAT works (reads the dial + one menu)
@@ -27,6 +27,14 @@ How a switch works:
 Never touched: CAT/serial menu items (changing them would cut this very
 connection), calibration items, and anything in skip= in the config file.
 Writes are refused while the radio is transmitting.
+
+TX-500 notes: the LAB599 protocol has no menu access, so its setup is power,
+DIG and mic gain, compressor, VOX, noise reduction and filter; DIG mode <-> the
+band's sideband like the KX3. MENU 35 CAT PROTOCOL must be LAB599.
+
+Receive settings (filter width and shift, squelch, NB/NR/notch, AGC) are saved
+too and written after the mode, so they land on that mode's own filter. Preamp and
+attenuator are left alone: they go with the band and antenna, not the app.
 
 KX3 notes: only menu entries the KX3 opens to CAT (MN/MP) can be saved -- a
 useful set is read by default, add more with menus= in the config file. TX EQ
@@ -93,6 +101,18 @@ RADIOS = {
             ("ML1;", "ML1", "monitor level"),
         ],
         "readonly": [],
+        # receive settings that belong to the mode: written after the mode, so they land on DATA's own
+        # filter and not USB's (DATA setups saved before patch 125 don't have them and leave them alone)
+        "rx": [
+            ("SH0;", "SH0", "filter width"),
+            ("IS0;", "IS0", "IF shift"),
+            ("NA0;", "NA0", "narrow on/off"),
+            ("NB0;", "NB0", "noise blanker on/off"),
+            ("NR0;", "NR0", "noise reduction on/off"),
+            ("BC0;", "BC0", "auto notch (DNF) on/off"),
+            ("GT0;", "GT0", "AGC"),
+            ("SQ0;", "SQ0", "squelch"),
+        ],
         "mode": ("MD0;", "MD0"),
         # data mode <-> its voice twin: DATA-LSB/LSB, DATA-USB/USB, DATA-FM/FM
         "mode_pairs": {"8": "1", "C": "2", "A": "4"},
@@ -103,6 +123,10 @@ RADIOS = {
         "name": "KX3",
         "family": "elecraft",
         "rigctld": "127.0.0.1:4534",
+        # Dec 30: the KX3 scrolls its display to each menu entry -- a read is ~2.2 s, a write more, so
+        # the 2 s reply timeout cut one off ("rigctld didn't answer in time"); a whole check is ~40 s
+        "cat_timeout": 8.0,
+        "apply_timeout": 240,
         # only entries the KX3 opens to MP; add more with menus= in the config
         "menus": [10, 16, 47, 58, 82, 96, 101, 105, 122, 128, 129, 134, 135, 140, 142, 143, 144],
         # serial/CAT, tech mode, calibration, ATU memory, amp/ACC2 I/O, battery -- never write
@@ -116,11 +140,67 @@ RADIOS = {
             ("ES;", "ES", "ESSB on/off"),
         ],
         "readonly": [("VX;", "VX", "VOX")],        # GET only on the KX3
+        "rx": [
+            ("FW;", "FW", "filter width"),
+            ("IS;", "IS", "filter shift"),
+            ("SQ;", "SQ", "squelch"),
+            ("NB;", "NB", "noise blanker on/off"),
+            ("GT;", "GT", "AGC"),
+        ],
         "mode": ("MD;", "MD"),
         "mode_first": True,                        # mic/monitor levels follow the mode
         "labels": KX3_LABELS,
     },
 }
+RADIOS["tx500"] = {
+    "name": "TX-500",
+    "family": "lab599",
+    "rigctld": "127.0.0.1:4536",
+    # the LAB599 protocol (rev. 3) has no menu read/write: the setup is these direct settings
+    "menus": [],
+    "skip": "",
+    "handover": False,
+    "state": [
+        ("PC;", "PC", "RF power"),
+        ("MA;", "MA", "DIG gain"),
+        ("MG;", "MG", "mic gain"),
+        ("PR;", "PR", "speech compressor on/off"),
+        ("PL;", "PL", "compressor level"),
+        ("VX;", "VX", "VOX on/off"),
+        ("VD;", "VD", "VOX delay"),
+        ("VG;", "VG", "VOX gain"),
+        ("NR;", "NR", "noise reduction on/off"),
+        ("RL;", "RL", "noise reduction level"),
+        ("NB;", "NB", "noise blanker on/off"),
+        ("NL;", "NL", "noise blanker level"),
+        ("NT;", "NT", "auto notch on/off"),
+        ("AL;", "AL", "notch type"),
+        ("RG;", "RG", "RF gain"),
+        ("GT;", "GT", "AGC time"),
+        ("FL;", "FL", "filter"),
+    ],
+    "readonly": [],
+    "mode": ("MD;", "MD"),                         # 1 LSB, 2 USB, 6 DIG
+    "mode_first": True,
+    "labels": {},
+}
+
+# the TX-500MP: the same LAB599 commands, its own DATA / VOICE setups (its mic gain runs 1-100,
+# default 25 -- the TX-500's 5 would be nearly silent on it)
+RADIOS["tx500mp"] = dict(RADIOS["tx500"], name="TX-500MP")
+
+PROFILE_IDS = {1035: "ft991a", 2045: "kx3", 2050: "tx500"}   # hamlib model -> RADIOS key
+
+
+def profile_id(rc):
+    """Which radio's setups a profile uses: the Hamlib model, and for Lab599 (one Hamlib model
+    for all) whether it's a TX-500MP."""
+    rc = rc or {}
+    try:
+        pid = PROFILE_IDS.get(int(rc.get("hamlib_model") or 0))
+    except (TypeError, ValueError):
+        return None
+    return "tx500mp" if pid == "tx500" and rc.get("lab599") == "mp" else pid
 MODE_NAMES = {"1": "LSB", "2": "USB", "3": "CW", "4": "FM", "5": "AM", "6": "RTTY-LSB", "7": "CW-R",
               "8": "DATA-LSB", "9": "RTTY-USB", "A": "DATA-FM", "B": "FM-N", "C": "DATA-USB", "D": "AM-N",
               "E": "C4FM"}
@@ -132,6 +212,8 @@ KX3_SUB = {"0": "DATA A", "1": "AFSK A", "2": "FSK D", "3": "PSK D"}
 def mode_name(spec, m):
     if m is None:
         return "?"
+    if spec["family"] == "lab599":
+        return {"1": "LSB", "2": "USB", "3": "CW", "4": "FM", "5": "AM", "6": "DIG", "7": "CW-R"}.get(m, m)
     if spec["family"] == "elecraft":
         md, _, sub = m.partition("/")
         if md == "6" and sub in KX3_SUB:
@@ -185,6 +267,27 @@ class Rigctld:
         cut = min(i for i in (self.buf.find(b"\n"), self.buf.find(b"\0")) if i >= 0)
         line, self.buf = self.buf[:cut], self.buf[cut + 1:]
         return line.decode("ascii", "replace").strip()
+
+    def flush(self, quiet=0.3):
+        """Throw away whatever is still coming: a late reply, or garbage rigctld passed on while the
+        radio transmitted (the TX-500MP's tune, Dec 26). Reads until the line is quiet for `quiet` s."""
+        self.buf = b""
+        if not self.sock:
+            return 0
+        old = self.sock.gettimeout()
+        n = 0
+        try:
+            self.sock.settimeout(quiet)
+            while True:
+                chunk = self.sock.recv(4096)
+                if not chunk:
+                    break
+                n += len(chunk)
+        except (socket.timeout, OSError):
+            pass
+        finally:
+            self.sock.settimeout(old)
+        return n
 
     def ask(self, cmd: str, expect: str) -> str:
         """Send raw CAT (e.g. 'EX031;' or 'EX0311;EX031;') and return the
@@ -280,16 +383,22 @@ def read_radio(cat, spec, progress=True) -> dict:
         print(file=sys.stderr)
     state = read_state(cat, spec)
     ro = read_state(cat, spec, spec["readonly"])
+    rx = read_state(cat, spec, spec.get("rx", []))
     mode = read_mode(cat, spec)
     try:
         freq = int(cat.ask("FA;", "FA")[2:])
     except (CatError, ValueError):
         freq = None
-    if not menus:
+    if not menus and spec["menus"]:
         raise CatError("the radio answered no menu reads -- is this the right radio/rigctld?")
+    if not spec["menus"] and not state:
+        raise CatError("the radio answered none of its settings -- is this the right radio/rigctld? "
+                       "(TX-500: MENU 35 CAT PROTOCOL must be LAB599)")
     out = {"menus": menus, "state": state, "mode": mode}
     if ro:
         out["readonly"] = ro
+    if rx:
+        out["rx"] = rx
     if freq:
         out["freq"] = freq
     return out
@@ -316,6 +425,13 @@ def target_mode(cur_mode, profile_mode, spec, freq=None):
             return profile_mode                  # into data, with the saved sub-mode
         if prof_md in voice and cur_md in data:
             return kx3_voice_sideband(freq)      # out of data: the band's normal sideband
+        return None
+    if spec["family"] == "lab599":
+        data, voice = ("6",), ("1", "2")
+        if profile_mode in data and cur_mode in voice:
+            return "6"                           # into DIG
+        if profile_mode in voice and cur_mode in data:
+            return kx3_voice_sideband(freq)      # out of DIG: the band's normal sideband
         return None
     pairs = spec["mode_pairs"]                       # data -> voice
     rev = {v: k for k, v in pairs.items()}           # voice -> data
@@ -345,11 +461,30 @@ def plan(current, profile, spec, skip):
             changes.append(("state", prefix, current["state"][prefix], profile["state"][prefix]))
     if mode_change and not spec["mode_first"]:
         changes.append(mode_change)
+    changes += rx_changes(current.get("rx", {}), profile, spec)
     return changes
 
 
+def rx_changes(now, profile, spec):
+    """The receive settings that differ (always written last, after the mode)."""
+    want = profile.get("rx") or {}
+    return [("rx", p, now[p], want[p]) for _q, p, _l in spec.get("rx", [])
+            if p in want and p in now and now[p] != want[p]]
+
+
+def same_value(new, got):
+    """A setting took if the radio reads back what we wrote -- also when it pads the number
+    differently: TX-500 rev. 4 firmware answers GT003 to GT03 (older setups were saved
+    with 2 digits)."""
+    if got == new:
+        return True
+    return bool(new) and bool(got) and new.isdigit() and got.isdigit() and int(new) == int(got)
+
+
 def write(cat, spec, change):
-    kind, key, _old, new = change
+    kind, key, old, new = change
+    if kind in ("state", "rx") and new.isdigit() and old and old.isdigit() and len(old) > len(new):
+        new = new.zfill(len(old))                     # write in the width the radio uses now
     if kind == "menu":
         got = menu_set(cat, spec, key, new)
     elif kind == "mode" and spec["family"] == "elecraft":
@@ -358,9 +493,10 @@ def write(cat, spec, change):
         if sub and got == md:
             got += "/" + cat.ask(f"DT{sub};DT;", "DT")[2:]
     else:
-        q = spec["mode"][0] if kind == "mode" else next(q for q, p, _l in spec["state"] if p == key)
+        items = spec.get("rx", []) if kind == "rx" else spec["state"]
+        q = spec["mode"][0] if kind == "mode" else next(q for q, p, _l in items if p == key)
         got = cat.ask(f"{key}{new};{q}", key)[len(key):]
-    if got != new:
+    if not same_value(new, got):
         raise CatError(f"{key}: wrote {new}, radio reads back {got}")
 
 
@@ -435,7 +571,7 @@ def describe(change, spec, lab):
         return f"  menu {key}  {lab.get(key, ''):<24} {old:>6}  →  {new}"
     if kind == "mode":
         return f"  mode        {'':<24} {mode_name(spec, old):>6}  →  {mode_name(spec, new)}"
-    label = next(l for _q, p, l in spec["state"] if p == key)
+    label = next(l for _q, p, l in spec["state"] + spec.get("rx", []) if p == key)
     return f"  {key:<4}        {label:<24} {old:>6}  →  {new}"
 
 
@@ -443,9 +579,6 @@ def describe(change, spec, lab):
 
 def handover(mode, dry):
     sm = shutil.which("shack-mode") or "/usr/local/bin/shack-mode"
-    if not os.path.exists(sm):
-        print("(shack-mode isn't installed -- no radio handover, settings only)")
-        return
     print(f"→ shack-mode {mode}")
     if dry:
         return
@@ -467,7 +600,7 @@ def cmd_apply(radio, name, args, spec, skip, lab, snapshot=True):
     prof = load_profile(radio, name) if not isinstance(name, dict) else name
     pname = prof.get("name", "?")
     hand = spec["handover"] and not args.no_handover
-    with Rigctld(spec["rigctld"]) as cat:
+    with Rigctld(spec["rigctld"], timeout=spec.get("cat_timeout", 2.0)) as cat:
         if cat.ptt():
             raise SystemExit("the radio is transmitting -- try again when it's receiving")
         print(f"reading the {spec['name']}…")
@@ -495,7 +628,7 @@ def cmd_apply(radio, name, args, spec, skip, lab, snapshot=True):
     if pname == "voice" and hand:
         handover("apps", False)
     failed = []
-    with Rigctld(spec["rigctld"]) as cat:
+    with Rigctld(spec["rigctld"], timeout=spec.get("cat_timeout", 2.0)) as cat:
         if cat.ptt():
             raise SystemExit("the radio started transmitting -- stopped before writing anything")
         try:
@@ -515,10 +648,21 @@ def cmd_apply(radio, name, args, spec, skip, lab, snapshot=True):
             else:
                 todo = changes
             for c in todo:
+                if c[0] == "rx":
+                    continue
                 try:
                     write(cat, spec, c)
                 except CatError as e:
                     failed.append((c, str(e)))
+            # the mode's own receive settings, read again now that the mode is set
+            if spec.get("rx"):
+                rx_now = rx_changes(read_state(cat, spec, spec["rx"]), prof, spec)
+                changes = [c for c in changes if c[0] != "rx"] + rx_now
+                for c in rx_now:
+                    try:
+                        write(cat, spec, c)
+                    except CatError as e:
+                        failed.append((c, str(e)))
         finally:
             menu_close(cat, spec)
         after = {"readonly": read_state(cat, spec, spec["readonly"])}
@@ -556,9 +700,9 @@ def main(argv=None):
 
     try:
         if cmd == "ping":
-            with Rigctld(spec["rigctld"]) as cat:
+            with Rigctld(spec["rigctld"], timeout=spec.get("cat_timeout", 2.0)) as cat:
                 fa = cat.ask("FA;", "FA")[2:]
-                if spec["family"] == "elecraft":
+                if spec["family"] in ("elecraft", "lab599"):
                     extra = f"mode {mode_name(spec, read_mode(cat, spec))}"
                 else:
                     extra = f"menu 001 = {cat.ask('EX001;', 'EX001')[5:]}"
@@ -567,11 +711,11 @@ def main(argv=None):
         elif cmd == "save":
             if len(args.names) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]+", args.names[0]):
                 raise SystemExit("usage: radio-profile RADIO save NAME   (letters, digits, - and _)")
-            with Rigctld(spec["rigctld"]) as cat:
+            with Rigctld(spec["rigctld"], timeout=spec.get("cat_timeout", 2.0)) as cat:
                 data = read_radio(cat, spec)
             p = save_profile(radio, args.names[0], data)
             mark_current(radio, args.names[0])
-            print(f"saved {len(data['menus'])} menu settings + {len(data['state'])} others "
+            print(f"saved {len(data['menus'])} menu settings + {len(data['state']) + len(data.get('rx', {}))} others "
                   f"(mode {mode_name(spec, data['mode'])}) as '{args.names[0]}'  → {p}")
         elif cmd == "list":
             for p in sorted(pdir(radio).glob("*.json")):
@@ -587,6 +731,9 @@ def main(argv=None):
             for _q, p, l in spec["state"]:
                 if p in d["state"]:
                     print(f"  {p:<4}      {l:<24} {d['state'][p]}")
+            for _q, p, l in spec.get("rx", []):
+                if p in d.get("rx", {}):
+                    print(f"  {p:<4}      {l:<24} {d['rx'][p]}")
             for _q, p, l in spec["readonly"]:
                 if p in d.get("readonly", {}):
                     print(f"  {p:<4}      {l:<24} {d['readonly'][p]}   (set by hand)")
@@ -595,7 +742,8 @@ def main(argv=None):
             if len(args.names) != 2:
                 raise SystemExit("usage: radio-profile RADIO diff A B")
             a, b = (load_profile(radio, n) for n in args.names)
-            fake_cur = {"menus": a["menus"], "state": a["state"], "mode": a.get("mode"), "freq": a.get("freq")}
+            fake_cur = {"menus": a["menus"], "state": a["state"], "mode": a.get("mode"), "freq": a.get("freq"),
+                        "rx": a.get("rx", {})}
             changes = plan(fake_cur, b, spec, set())
             print(f"{args.names[0]} → {args.names[1]}: {len(changes)} difference(s)")
             for c in changes:

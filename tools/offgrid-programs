@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# offgrid-programs -- OffGrid's Programs page from a terminal: list, install, update.
+#   offgrid-programs --help
+APP="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+PY="$HOME/reticulum-venv/bin/python3"
+[ -x "$PY" ] || PY=python3
+cd "$APP" && exec "$PY" programs_cli.py "$@"

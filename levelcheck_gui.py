@@ -43,8 +43,24 @@ def sound_cards():
     return [(f"{name} ({cid})", f"plughw:CARD={cid},DEV={dev}") for _num, cid, name, dev in cards]
 
 
-def presets_from_offgrid_config(cfg):
-    """[(name, audio_device, rig_args)] from an OffGrid Comms config dict."""
+def _listening(port):
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=0.3):
+            return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def presets_from_offgrid_config(cfg, listening=None):
+    """[(name, audio_device, rig_args)] from an OffGrid Comms config dict.
+    The rig is keyed the way the radio is set up (radio_iface: PTT method, RTS/DTR held off, CM108):
+    through its running rigctld when there is one -- never a second program on the same port --
+    else straight on the port with the same settings. (A bare rigctl raised RTS on open and left a
+    Digirig'd TX-500 keyed after the tone, Dec 12 2026.)"""
+    import shlex
+    import radio_devices
+    listening = listening or _listening
     out = []
     mc = cfg.get("mercury", {})
     for name, r in cfg.get("radios", {}).items():
@@ -52,7 +68,12 @@ def presets_from_offgrid_config(cfg):
         if not dev or "CHANGE_ME" in dev:
             continue
         audio = r.get("mercury_audio") or mc.get("audio_device") or ""
-        rig = f"-m {r.get('hamlib_model', 2)} -r {dev} -s {r.get('baud', 38400)}"
+        port = r.get("rigctld_port")
+        if port and listening(port):
+            rig = f"-m 2 -r 127.0.0.1:{int(port)}"
+        else:
+            rig = " ".join([f"-m {r.get('hamlib_model', 2)} -r {shlex.quote(dev)} -s {r.get('baud', 38400)}"]
+                           + [shlex.quote(a) for a in radio_devices.serial_args(r)])
         out.append((name, audio, rig))
     return out
 

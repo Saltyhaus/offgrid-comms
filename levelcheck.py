@@ -47,6 +47,29 @@ def rigctl(rig, *cmd):
                           capture_output=True, text=True, timeout=10)
 
 
+def unkey(rig, log=print, tries=3):
+    """PTT off, and make sure: retry until rigctl takes it, then ask the radio. Never raises."""
+    for _ in range(tries):
+        try:
+            r = rigctl(rig, "T", "0")
+        except (OSError, subprocess.TimeoutExpired):
+            time.sleep(0.5)
+            continue
+        if r.returncode == 0:
+            try:
+                q = rigctl(rig, "t")
+                if q.returncode == 0 and q.stdout.strip().splitlines()[-1:] == ["1"]:
+                    time.sleep(0.5)
+                    continue                  # still says it's transmitting: again
+            except (OSError, subprocess.TimeoutExpired, IndexError):
+                pass
+            log("PTT off")
+            return True
+        time.sleep(0.5)
+    log("!! PTT off NOT confirmed -- check the radio and unkey it by hand")
+    return False
+
+
 def make_tone_wav(seconds, level=-12.0, channels=2, side="both"):
     """Write a 1000 Hz test tone to a temp .wav; returns its path."""
     n = int(RATE * seconds)
@@ -93,8 +116,7 @@ def send_tone(device, rig, seconds=5, level=-12.0, channels=2, side="both",
             if p.returncode not in (0, None, -15) and err:
                 return False, f"aplay failed: {err}"
         finally:
-            rigctl(rig, "T", "0")
-            log("PTT off")
+            unkey(rig, log)
         return True, "tone sent"
     finally:
         os.unlink(path)

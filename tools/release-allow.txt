@@ -1,0 +1,32 @@
+# Text release-check.py flagged that is fine to publish (exact text, one per line).
+# Placeholders and made-up test data only -- never a real address, name or place.
+# the font's license names its designer
+post@carrois.com
+# hints and test data: made-up LAN addresses
+192.168.50.10
+192.168.50.20
+192.168.0.1
+# made-up mail addresses in the contact tests (the provider part is what's tested)
+fieldop@protonmail.com
+fieldop@proton.me
+fieldop.home@outlook.com
+# test positions: city centres, Greenwich, Sydney, zero
+32.71000,-117.16000
+32.70203, -117.15833
+32.7157, -117.1611
+32.71570, -117.16110
+51.4779, -0.0015
+-33.8688, 151.2093
+0.000123,0.0001
+0.0001,0.0002
+# made-up cable serials in the tests
+usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_00A1B2C3-if0
+usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_0123456789abcdef-if0
+# release-check.py's own pattern
+-----BEGIN OPENSSH PRIVATE
+# made-up test signature
+pU3kTfFf9ZLUlbciV9zz7LF6VAfYEufo5NbvNY1vzGE0LqDULAv5KZ7Q2y220k/Ysd4G3poamw6gss2ndWG2eA==
+# a word in the fingerprint word list
+aunt
+# the GitHub address in make-public.sh's help text
+git@github.com

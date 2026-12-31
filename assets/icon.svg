@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><defs>
+<linearGradient id="bz" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A2E33"/><stop offset="1" stop-color="#15171A"/></linearGradient>
+<radialGradient id="gl" cx="0.3" cy="0" r="1.1"><stop offset="0" stop-color="#0D1820"/><stop offset="0.6" stop-color="#05070A"/></radialGradient>
+<filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="glowS" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs><rect x="6" y="6" width="244" height="244" rx="52" fill="url(#bz)" stroke="#3A3F46" stroke-width="2"/><rect x="8" y="8" width="240" height="118" rx="50" fill="#fff" opacity="0.035"/><rect x="30" y="30" width="196" height="196" rx="34" fill="url(#gl)" stroke="#1B2630" stroke-width="3"/><path d="M48 128 C66 128 72 84 89 84 S110 172 128 172 S149 84 167 84 S190 128 208 128" fill="none" stroke="#8FE6F5" stroke-width="14" stroke-linecap="round" filter="url(#glow)"/><circle id="lamp" cx="200" cy="56" r="10" fill="#33D17A" filter="url(#glowS)"/></svg>
